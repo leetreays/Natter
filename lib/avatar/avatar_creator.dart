@@ -501,7 +501,7 @@ class _NatterAvatarAccountFlowState extends State<NatterAvatarAccountFlow> {
     setState(() => _saving = true);
     try {
       await widget.onSave(_draft.value!);
-      if (!mounted) return;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       Navigator.of(context).pop();
     } catch (_) {
       if (!mounted) return;
@@ -514,7 +514,12 @@ class _NatterAvatarAccountFlowState extends State<NatterAvatarAccountFlow> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
+    canPop: !_saving && _step == 0,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && !_saving && _step > 0) {
+        setState(() => _step--);
+      }
+    },
     child: _CreatorPage(
       key: ValueKey(_step),
       catalogue: widget.catalogue,
