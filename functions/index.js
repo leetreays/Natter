@@ -76,7 +76,10 @@ exports.syncFriendAvatarMembership = onDocumentWritten({
   document: 'parents/{parentId}/children/{childId}/conversation_refs/{conversationId}',
   retry: true,
 }, async (event) => {
-  if (event.data.before.exists && event.data.after.exists) return;
+  const before = event.data.before.data();
+  const after = event.data.after.data();
+  if (before && after && before.conversationId === after.conversationId &&
+      before.friendshipId === after.friendshipId) return;
   await syncFriendAvatarProjection(db, event.params.conversationId);
 });
 
