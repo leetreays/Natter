@@ -16,14 +16,12 @@ class NatterAvatarCreatorPreview extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Natter • Avatar Creator',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      fontFamily: 'NatterNunito',
+    // Match the production NatterApp base theme, not the old artwork lab font.
+    theme: ThemeData.light().copyWith(
       scaffoldBackgroundColor: NatterChildTheme.background,
-      colorScheme: const ColorScheme.dark(
+      colorScheme: ThemeData.light().colorScheme.copyWith(
         primary: NatterBrand.blue,
         secondary: NatterBrand.green,
-        surface: NatterChildTheme.surface,
       ),
     ),
     home: const _PreviewHome(),
