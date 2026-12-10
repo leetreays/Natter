@@ -70,6 +70,7 @@ class _CreatorPageState extends State<_CreatorPage> {
   Future<void> _next() async {
     if (_moving || widget.draft.value == null) return;
     if (widget.step == 4) {
+      setState(() => _moving = true);
       Navigator.of(context).pop(widget.draft.value);
       return;
     }
