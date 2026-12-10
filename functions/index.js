@@ -55,7 +55,8 @@ exports.syncChildFriendAvatars = onDocumentWritten({
   }
 });
 
-// Blocking, unblocking, approval and removal update/revoke the projection.
+// Blocking freezes the last shared view; unblocking resumes publication.
+// Approval seeds the view and permanent removal revokes it.
 exports.syncConversationFriendAvatars = onDocumentWritten({
   document: 'conversations/{conversationId}',
   retry: true,
