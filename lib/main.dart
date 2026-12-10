@@ -21590,7 +21590,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                         final canShowAvatar = ownAvatar != null &&
                                             viewerId != null &&
                                             conversation.status == 'active' &&
-                                            conversation.blockedByChildIds.isEmpty &&
                                             participants.length == 2 &&
                                             participants[0] != participants[1] &&
                                             participants.contains(viewerId);
@@ -21605,6 +21604,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                             viewer: ownAvatar!,
                                             viewerChildId: viewerId!,
                                             friendChildId: otherId,
+                                            sharingPaused: conversation.blockedByChildIds.isNotEmpty,
                                             fallback: Center(child: Text(
                                               otherChildName.trim().isEmpty ? '?' : otherChildName.trim()[0].toUpperCase(),
                                               style: const TextStyle(
