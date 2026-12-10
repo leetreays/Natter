@@ -63,18 +63,31 @@ test('unrelated, parent and anonymous sessions cannot get the friend view', asyn
   await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), view)));
 });
 
-test('either participant blocking hides the view from both children', async () => {
-  for (const child of ['child-a', 'child-b']) {
-    await admin((db) => updateDoc(doc(db, conversation), {blockedByChildIds: [child]}));
+test('valid temporary blocks keep the same read-only view for both linked children', async () => {
+  for (const blockedByChildIds of [['child-a'], ['child-b'], ['child-a', 'child-b']]) {
+    await admin((db) => updateDoc(doc(db, conversation), {blockedByChildIds}));
     for (const uid of ['auth-a', 'auth-b']) {
-      await assertFails(getDoc(doc(as(uid), view)));
+      const db = as(uid);
+      const snap = await assertSucceeds(getDoc(doc(db, view)));
+      assert.deepEqual(snap.data(), payload);
+      await assertFails(updateDoc(doc(db, view), {version: 2}));
+      await assertFails(deleteDoc(doc(db, view)));
     }
+    await assertFails(getDoc(doc(as('stranger'), view)));
+    await assertFails(getDoc(doc(as('parent-a'), view)));
+    await assertFails(getDoc(doc(as('auth-b'), a)));
+  }
+  // Malformed block state is denied, not treated as a valid temporary pause.
+  for (const blockedByChildIds of [['stranger'], ['child-a', 'child-a'], 'bad']) {
+    await admin((db) => updateDoc(doc(db, conversation), {blockedByChildIds}));
+    await assertFails(getDoc(doc(as('auth-a'), view)));
   }
   await admin((db) => updateDoc(doc(db, conversation), {blockedByChildIds: []}));
   await assertSucceeds(getDoc(doc(as('auth-a'), view)));
 });
 
-test('membership removal, mismatched references and inactive conversation revoke access', async () => {
+test('membership removal, mismatched references and inactive conversation revoke access even while frozen', async () => {
+  await admin((db) => updateDoc(doc(db, conversation), {blockedByChildIds: ['child-a']}));
   await admin((db) => deleteDoc(doc(db, ref(b))));
   await assertFails(getDoc(doc(as('auth-a'), view)));
   await assertFails(getDoc(doc(as('auth-b'), view)));
@@ -85,7 +98,8 @@ test('membership removal, mismatched references and inactive conversation revoke
   await assertFails(getDoc(doc(as('auth-a'), view)));
 });
 
-test('old linked device loses access, replacement device can read', async () => {
+test('old linked device loses access, replacement device can read frozen view', async () => {
+  await admin((db) => updateDoc(doc(db, conversation), {blockedByChildIds: ['child-b']}));
   await admin((db) => updateDoc(doc(db, a), {linkedAuthUid: 'new-auth-a'}));
   await assertFails(getDoc(doc(as('auth-a'), view)));
   await assertSucceeds(getDoc(doc(as('new-auth-a'), view)));
