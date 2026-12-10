@@ -213,6 +213,42 @@ class NatterAvatarCatalogue {
   String? assetFor(NatterAvatarSelection selection) =>
       characterFor(selection)?.assets[selection.key];
 
+  /// Account data contains stable choices only, never image paths or URLs.
+  Map<String, Object> encodeSelection(NatterAvatarSelection selection) {
+    if (assetFor(selection) == null) {
+      throw ArgumentError('Unknown avatar selection');
+    }
+    return {
+      'version': 1,
+      'character': selection.character,
+      'colourway': selection.colourway,
+      'expression': selection.expression.name,
+      'accessory': selection.accessory.name,
+    };
+  }
+
+  /// Legacy, malformed and unknown versions all retain the existing fallback.
+  NatterAvatarSelection? decodeSelection(Object? value) {
+    if (value is! Map || value.length != 5 || value['version'] != 1 ||
+        value['character'] is! String || value['colourway'] is! String) {
+      return null;
+    }
+    for (final expression in NatterAvatarExpression.values) {
+      if (expression.name != value['expression']) continue;
+      for (final accessory in NatterAvatarAccessory.values) {
+        if (accessory.name != value['accessory']) continue;
+        final selection = NatterAvatarSelection(
+          character: value['character'] as String,
+          colourway: value['colourway'] as String,
+          expression: expression,
+          accessory: accessory,
+        );
+        return assetFor(selection) == null ? null : selection;
+      }
+    }
+    return null;
+  }
+
   static Map<String, dynamic> _object(Object? value) {
     if (value is! Map<String, dynamic>) {
       throw const FormatException('Expected an avatar manifest object');
