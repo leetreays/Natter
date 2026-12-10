@@ -21,14 +21,19 @@ test('selection sanitizer publishes exactly the approved scalar fields', () => {
     assert.equal(safeSelection(bad), null);
   }
 });
-test('only active, unblocked canonical two-child conversations qualify', () => {
+test('active canonical conversations allow valid temporary block states', () => {
   assert.deepEqual(participantMapping(conversation, cid), [
     {childId: 'child-a', parentId: 'parent-a'},
     {childId: 'child-b', parentId: 'parent-b'},
   ]);
+  for (const blockedByChildIds of [['child-a'], ['child-b'], ['child-a', 'child-b']]) {
+    assert.deepEqual(participantMapping({...conversation, blockedByChildIds}, cid),
+        participantMapping(conversation, cid));
+  }
   for (const bad of [null, {...conversation, status: 'removed'},
     {...conversation, friendshipId: 'wrong'},
-    {...conversation, blockedByChildIds: ['child-b']},
+    {...conversation, blockedByChildIds: ['stranger']},
+    {...conversation, blockedByChildIds: ['child-a', 'child-a']},
     {...conversation, blockedByChildIds: 'wrong'},
     {...conversation, participantChildIds: ['child-a', 'child-a']},
     {...conversation, participantParentIds: ['parent-a']},
@@ -76,17 +81,55 @@ test('server projection bootstrap, edit, revocation and relink', {skip: !enabled
   await assert.rejects(syncFriendAvatarProjection(db, cid, {viewerUid: 'auth-a'}),
       AvatarProjectionDenied);
   await syncFriendAvatarProjection(db, cid, {viewerUid: 'new-auth-a'});
+  // Freeze the exact previously published bytes, even on duplicate events,
+  // edits by either child, explicit refresh and a device relink.
+  const frozen = await view.get();
+  const latest = {...changed, colourway: 'apricot'};
+  const second = {...selection, character: 'croft', colourway: 'moss'};
   await convo.update({blockedByChildIds: ['child-b']});
-  await assert.rejects(syncFriendAvatarProjection(db, cid, {viewerUid: 'auth-b'}),
-      AvatarProjectionDenied);
+  await a.update({avatarSelection: latest});
+  await b.update({avatarSelection: second});
   await syncFriendAvatarProjection(db, cid);
+  await syncFriendAvatarProjection(db, cid, {viewerUid: 'auth-b'});
+  await syncFriendAvatarProjection(db, cid, {viewerUid: 'new-auth-a'});
+  await assert.rejects(syncFriendAvatarProjection(db, cid, {viewerUid: 'stranger'}),
+      AvatarProjectionDenied);
+  assert.deepEqual((await view.get()).data(), frozen.data());
+  assert.ok((await view.get()).updateTime.isEqual(frozen.updateTime));
+
+  await convo.update({blockedByChildIds: ['child-a', 'child-b']});
+  await syncFriendAvatarProjection(db, cid);
+  await convo.update({blockedByChildIds: ['child-a']});
+  await syncFriendAvatarProjection(db, cid);
+  assert.deepEqual((await view.get()).data(), frozen.data());
+
+  await a.update({linkedAuthUid: 'relinked-a'});
+  await assert.rejects(syncFriendAvatarProjection(db, cid, {viewerUid: 'new-auth-a'}),
+      AvatarProjectionDenied);
+  await syncFriendAvatarProjection(db, cid, {viewerUid: 'relinked-a'});
+  assert.deepEqual((await view.get()).data(), frozen.data());
+
+  // Resume only when the final block is lifted.
+  await convo.update({blockedByChildIds: []});
+  await syncFriendAvatarProjection(db, cid);
+  assert.deepEqual((await view.get()).data().selections,
+      {'child-a': latest, 'child-b': second});
+
+  // If no shared view ever existed, a block must not seed a new one.
+  await view.delete();
+  await convo.update({blockedByChildIds: ['child-a']});
+  await syncFriendAvatarProjection(db, cid);
+  await syncFriendAvatarProjection(db, cid, {viewerUid: 'auth-b'});
   assert.equal((await view.get()).exists, false);
   await convo.update({blockedByChildIds: []});
   await syncFriendAvatarProjection(db, cid);
   assert.equal((await view.get()).exists, true);
+
+  // Membership removal while blocked still destroys the frozen projection.
+  await convo.update({blockedByChildIds: ['child-b']});
   await br.delete();
   await syncFriendAvatarProjection(db, cid);
   assert.equal((await view.get()).exists, false);
-  await assert.rejects(syncFriendAvatarProjection(db, cid, {viewerUid: 'auth-a'}),
+  await assert.rejects(syncFriendAvatarProjection(db, cid, {viewerUid: 'relinked-a'}),
       AvatarProjectionDenied);
 });
