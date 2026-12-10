@@ -21,7 +21,8 @@ Object? friendSelectionFromView(
 
 /// The server authorises the avatar-only view against the conversation
 /// and both server-owned membership references. Never read a friend's
-/// private child profile. Never display an unconfirmed cached projection.
+/// private child profile. A temporary block keeps the same server view;
+/// no special badge, styling or animation. Never display an unconfirmed cache.
 class NatterFriendAvatarPortrait extends StatefulWidget {
   const NatterFriendAvatarPortrait({
     super.key,
@@ -29,6 +30,7 @@ class NatterFriendAvatarPortrait extends StatefulWidget {
     required this.viewer,
     required this.viewerChildId,
     required this.friendChildId,
+    required this.sharingPaused,
     required this.fallback,
   });
 
@@ -36,6 +38,7 @@ class NatterFriendAvatarPortrait extends StatefulWidget {
   final NatterOwnAvatarSource viewer;
   final String viewerChildId;
   final String friendChildId;
+  final bool sharingPaused;
   final Widget fallback;
 
   @override
@@ -67,17 +70,21 @@ class _NatterFriendAvatarPortraitState extends State<NatterFriendAvatarPortrait>
         oldWidget.viewerChildId != widget.viewerChildId ||
         oldWidget.friendChildId != widget.friendChildId) {
       _bind();
+    } else if (oldWidget.sharingPaused && !widget.sharingPaused) {
+      // If no portrait existed before the block, allow bootstrap on resume.
+      _bootstrapRequested = false;
     }
   }
 
   void _bootstrap() {
-    if (_bootstrapRequested || !widget.viewer.isCurrent) return;
+    if (_bootstrapRequested || widget.sharingPaused || !widget.viewer.isCurrent) return;
     _bootstrapRequested = true;
     final conversationId = widget.conversationId;
     final viewer = widget.viewer;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || widget.conversationId != conversationId ||
-          widget.viewer.authUid != viewer.authUid || !viewer.isCurrent) return;
+          widget.viewer.authUid != viewer.authUid || widget.sharingPaused ||
+          !viewer.isCurrent) return;
       try {
         await FirebaseFunctions.instanceFor(region: 'europe-west2')
             .httpsCallable('refreshFriendAvatarProjection')
