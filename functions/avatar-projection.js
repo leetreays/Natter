@@ -24,6 +24,7 @@ function safeSelection(value) {
       Object.keys(value).length !== FIELDS.length ||
       !FIELDS.every((key) => Object.prototype.hasOwnProperty.call(value, key)) ||
       value.version !== 1 ||
+      !FIELDS.slice(1).every((key) => typeof value[key] === 'string') ||
       !Object.prototype.hasOwnProperty.call(COLOURS, value.character) ||
       !COLOURS[value.character].includes(value.colourway) ||
       !EXPRESSIONS.includes(value.expression) ||
