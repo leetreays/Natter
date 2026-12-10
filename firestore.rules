@@ -120,7 +120,10 @@ service cloud.firestore {
       return validOneToOneParticipantMapping(conversation)
         && conversation.status == 'active'
         && conversation.friendshipId == conversationId
-        && conversationAllowsNewMessages(conversation)
+        // A valid temporary block preserves read access to the frozen view.
+        // All writes remain server-only; malformed block state fails closed.
+        && (!conversation.keys().hasAny(['blockedByChildIds'])
+          || validBlockedByChildIdsList(conversation, conversation.blockedByChildIds))
         && (
           (isLinkedParticipantAt(conversation, 0)
             && request.auth.uid != conversation.participantParentIds[0])
