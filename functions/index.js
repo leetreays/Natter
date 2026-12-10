@@ -15,6 +15,71 @@ setGlobalOptions({
 });
 
 const db = admin.firestore();
+const {safeSelection, syncFriendAvatarProjection, AvatarProjectionDenied} =
+  require('./avatar-projection');
+
+// Existing approved conversations are hydrated on demand. The callable
+// returns no private profile data and cannot publish for an unrelated caller.
+exports.refreshFriendAvatarProjection = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  try {
+    await syncFriendAvatarProjection(db, request.data && request.data.conversationId,
+        {viewerUid: request.auth.uid});
+    return {ok: true};
+  } catch (error) {
+    if (error instanceof AvatarProjectionDenied) {
+      throw new HttpsError('permission-denied', 'Avatar not available.');
+    }
+    throw error;
+  }
+});
+
+// Publish only on identity changes, not message, guidance or unread activity.
+// Current server-owned conversation references are the fan-out authority.
+exports.syncChildFriendAvatars = onDocumentWritten({
+  document: 'parents/{parentId}/children/{childId}',
+  retry: true, timeoutSeconds: 120,
+}, async (event) => {
+  const before = event.data.before.data();
+  const after = event.data.after.data();
+  if (before && after &&
+      JSON.stringify(safeSelection(before.avatarSelection)) ===
+        JSON.stringify(safeSelection(after.avatarSelection))) return;
+  const {parentId, childId} = event.params;
+  const refs = await db.collection('parents').doc(parentId)
+      .collection('children').doc(childId).collection('conversation_refs').get();
+  // Bound simultaneous transactions to avoid contention on large friend lists.
+  for (let offset = 0; offset < refs.docs.length; offset += 10) {
+    await Promise.all(refs.docs.slice(offset, offset + 10).map((ref) =>
+      syncFriendAvatarProjection(db, ref.id)));
+  }
+});
+
+// Blocking, unblocking, approval and removal update/revoke the projection.
+exports.syncConversationFriendAvatars = onDocumentWritten({
+  document: 'conversations/{conversationId}',
+  retry: true,
+}, async (event) => {
+  const before = event.data.before.data();
+  const after = event.data.after.data();
+  const relevant = (data) => data && [
+    data.status, data.friendshipId, data.participantChildIds,
+    data.participantParentIds, data.blockedByChildIds,
+  ];
+  if (before && after &&
+      JSON.stringify(relevant(before)) === JSON.stringify(relevant(after))) return;
+  await syncFriendAvatarProjection(db, event.params.conversationId);
+});
+
+// A removed server-owned reference must not leave a readable avatar view.
+exports.syncFriendAvatarMembership = onDocumentWritten({
+  document: 'parents/{parentId}/children/{childId}/conversation_refs/{conversationId}',
+  retry: true,
+}, async (event) => {
+  if (event.data.before.exists && event.data.after.exists) return;
+  await syncFriendAvatarProjection(db, event.params.conversationId);
+});
+
 const {ProjectionValidationError, processMessageProjection,
   processReadStateProjection} = require('./projection');
 
