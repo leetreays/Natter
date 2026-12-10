@@ -32,6 +32,33 @@ void main() {
       character: 'brim', colourway: 'unknown')), isNull);
   });
 
+  test('All 162 choices round-trip as versioned account identifiers', () async {
+    final catalogue = await NatterAvatarCatalogue.load();
+    for (final character in catalogue.characters.values) {
+      for (final selection in character.selections) {
+        final payload = catalogue.encodeSelection(selection);
+        expect(payload.keys.toSet(),
+            {'version', 'character', 'colourway', 'expression', 'accessory'});
+        expect(catalogue.decodeSelection(payload), selection);
+      }
+    }
+    final valid = catalogue.encodeSelection(
+      catalogue.characters['croft']!.defaultSelection);
+    for (final invalid in [
+      null, 'owl', <String, Object>{},
+      {...valid, 'version': 2},
+      {...valid, 'character': 'unknown'},
+      {...valid, 'colourway': 'blue'},
+      {...valid, 'expression': 'unknown'},
+      {...valid, 'accessory': 'unknown'},
+      {...valid, 'imageUrl': 'https://example.invalid'},
+    ]) {
+      expect(catalogue.decodeSelection(invalid), isNull);
+    }
+    expect(() => catalogue.encodeSelection(const NatterAvatarSelection(
+      character: 'unknown', colourway: 'blue')), throwsArgumentError);
+  });
+
   test('Every bundled artwork decodes to 512 by 512', () async {
     final catalogue = await NatterAvatarCatalogue.load();
     for (final character in catalogue.characters.values) {
