@@ -1,0 +1,336 @@
+{
+  "schemaVersion": 1,
+  "artworkCount": 162,
+  "characters": {
+    "zeev": {
+      "name": "Zeev",
+      "defaultColour": "blue",
+      "colours": [
+        {
+          "id": "blue",
+          "label": "Blue",
+          "swatch": "#269bfa"
+        },
+        {
+          "id": "emerald",
+          "label": "Emerald",
+          "swatch": "#16936f"
+        },
+        {
+          "id": "coral",
+          "label": "Coral",
+          "swatch": "#e46d70"
+        }
+      ],
+      "portrait": {
+        "scale": 1.65647059,
+        "left": -0.18,
+        "top": -0.07
+      },
+      "assets": {
+        "blue_friendly_none": "assets/avatar_prototype/zeev_v3_blue_friendly_none.webp",
+        "blue_friendly_scarf": "assets/avatar_prototype/zeev_v3_blue_friendly_scarf.webp",
+        "blue_friendly_satchel": "assets/avatar_prototype/zeev_v3_blue_friendly_satchel.webp",
+        "blue_playful_none": "assets/avatar_prototype/zeev_v3_blue_playful_none.webp",
+        "blue_playful_scarf": "assets/avatar_prototype/zeev_v3_blue_playful_scarf.webp",
+        "blue_playful_satchel": "assets/avatar_prototype/zeev_v3_blue_playful_satchel.webp",
+        "blue_cheeky_none": "assets/avatar_prototype/zeev_v3_blue_cheeky_none.webp",
+        "blue_cheeky_scarf": "assets/avatar_prototype/zeev_v3_blue_cheeky_scarf.webp",
+        "blue_cheeky_satchel": "assets/avatar_prototype/zeev_v3_blue_cheeky_satchel.webp",
+        "emerald_friendly_none": "assets/avatar_prototype/zeev_v3_emerald_friendly_none.png",
+        "emerald_friendly_scarf": "assets/avatar_prototype/zeev_v3_emerald_friendly_scarf.png",
+        "emerald_friendly_satchel": "assets/avatar_prototype/zeev_v3_emerald_friendly_satchel.png",
+        "emerald_playful_none": "assets/avatar_prototype/zeev_v3_emerald_playful_none.png",
+        "emerald_playful_scarf": "assets/avatar_prototype/zeev_v3_emerald_playful_scarf.png",
+        "emerald_playful_satchel": "assets/avatar_prototype/zeev_v3_emerald_playful_satchel.png",
+        "emerald_cheeky_none": "assets/avatar_prototype/zeev_v3_emerald_cheeky_none.png",
+        "emerald_cheeky_scarf": "assets/avatar_prototype/zeev_v3_emerald_cheeky_scarf.png",
+        "emerald_cheeky_satchel": "assets/avatar_prototype/zeev_v3_emerald_cheeky_satchel.png",
+        "coral_friendly_none": "assets/avatar_prototype/zeev_v3_coral_friendly_none.png",
+        "coral_friendly_scarf": "assets/avatar_prototype/zeev_v3_coral_friendly_scarf.png",
+        "coral_friendly_satchel": "assets/avatar_prototype/zeev_v3_coral_friendly_satchel.png",
+        "coral_playful_none": "assets/avatar_prototype/zeev_v3_coral_playful_none.png",
+        "coral_playful_scarf": "assets/avatar_prototype/zeev_v3_coral_playful_scarf.png",
+        "coral_playful_satchel": "assets/avatar_prototype/zeev_v3_coral_playful_satchel.png",
+        "coral_cheeky_none": "assets/avatar_prototype/zeev_v3_coral_cheeky_none.png",
+        "coral_cheeky_scarf": "assets/avatar_prototype/zeev_v3_coral_cheeky_scarf.png",
+        "coral_cheeky_satchel": "assets/avatar_prototype/zeev_v3_coral_cheeky_satchel.png"
+      }
+    },
+    "brim": {
+      "name": "Brim",
+      "defaultColour": "violet",
+      "colours": [
+        {
+          "id": "violet",
+          "label": "Violet",
+          "swatch": "#9970ed"
+        },
+        {
+          "id": "blue",
+          "label": "Blue",
+          "swatch": "#39a7ef"
+        },
+        {
+          "id": "mint",
+          "label": "Mint",
+          "swatch": "#64d9bb"
+        }
+      ],
+      "portrait": {
+        "scale": 1.55,
+        "left": -0.4675,
+        "top": -0.077
+      },
+      "assets": {
+        "violet_friendly_none": "assets/avatar_prototype/brim_v1_violet_gentle_none.webp",
+        "violet_friendly_scarf": "assets/avatar_prototype/brim_v1_violet_gentle_scarf.webp",
+        "violet_friendly_satchel": "assets/avatar_prototype/brim_v1_violet_gentle_satchel.webp",
+        "violet_playful_none": "assets/avatar_prototype/brim_v1_violet_playful_none.webp",
+        "violet_playful_scarf": "assets/avatar_prototype/brim_v1_violet_playful_scarf.webp",
+        "violet_playful_satchel": "assets/avatar_prototype/brim_v1_violet_playful_satchel.webp",
+        "violet_cheeky_none": "assets/avatar_prototype/brim_v1_violet_cheeky_none.webp",
+        "violet_cheeky_scarf": "assets/avatar_prototype/brim_v1_violet_cheeky_scarf.webp",
+        "violet_cheeky_satchel": "assets/avatar_prototype/brim_v1_violet_cheeky_satchel.webp",
+        "blue_friendly_none": "assets/avatar_prototype/brim_v1_blue_gentle_none.webp",
+        "blue_friendly_scarf": "assets/avatar_prototype/brim_v1_blue_gentle_scarf.webp",
+        "blue_friendly_satchel": "assets/avatar_prototype/brim_v1_blue_gentle_satchel.webp",
+        "blue_playful_none": "assets/avatar_prototype/brim_v1_blue_playful_none.webp",
+        "blue_playful_scarf": "assets/avatar_prototype/brim_v1_blue_playful_scarf.webp",
+        "blue_playful_satchel": "assets/avatar_prototype/brim_v1_blue_playful_satchel.webp",
+        "blue_cheeky_none": "assets/avatar_prototype/brim_v1_blue_cheeky_none.webp",
+        "blue_cheeky_scarf": "assets/avatar_prototype/brim_v1_blue_cheeky_scarf.webp",
+        "blue_cheeky_satchel": "assets/avatar_prototype/brim_v1_blue_cheeky_satchel.webp",
+        "mint_friendly_none": "assets/avatar_prototype/brim_v1_mint_gentle_none.webp",
+        "mint_friendly_scarf": "assets/avatar_prototype/brim_v1_mint_gentle_scarf.webp",
+        "mint_friendly_satchel": "assets/avatar_prototype/brim_v1_mint_gentle_satchel.webp",
+        "mint_playful_none": "assets/avatar_prototype/brim_v1_mint_playful_none.webp",
+        "mint_playful_scarf": "assets/avatar_prototype/brim_v1_mint_playful_scarf.webp",
+        "mint_playful_satchel": "assets/avatar_prototype/brim_v1_mint_playful_satchel.webp",
+        "mint_cheeky_none": "assets/avatar_prototype/brim_v1_mint_cheeky_none.webp",
+        "mint_cheeky_scarf": "assets/avatar_prototype/brim_v1_mint_cheeky_scarf.webp",
+        "mint_cheeky_satchel": "assets/avatar_prototype/brim_v1_mint_cheeky_satchel.webp"
+      }
+    },
+    "lumo": {
+      "name": "Lumo",
+      "defaultColour": "sapphire",
+      "colours": [
+        {
+          "id": "sapphire",
+          "label": "Sapphire",
+          "swatch": "#537cf0"
+        },
+        {
+          "id": "amethyst",
+          "label": "Amethyst",
+          "swatch": "#9856d6"
+        },
+        {
+          "id": "amber",
+          "label": "Amber",
+          "swatch": "#e9ab43"
+        }
+      ],
+      "portrait": {
+        "scale": 1.55,
+        "left": -0.53,
+        "top": -0.03
+      },
+      "assets": {
+        "sapphire_friendly_none": "assets/avatar_prototype/lumo_v6_sapphire_friendly_none.webp",
+        "sapphire_friendly_scarf": "assets/avatar_prototype/lumo_v6_sapphire_friendly_scarf.webp",
+        "sapphire_friendly_satchel": "assets/avatar_prototype/lumo_v6_sapphire_friendly_satchel.webp",
+        "sapphire_playful_none": "assets/avatar_prototype/lumo_v6_sapphire_playful_none.png",
+        "sapphire_playful_scarf": "assets/avatar_prototype/lumo_v6_sapphire_playful_scarf.webp",
+        "sapphire_playful_satchel": "assets/avatar_prototype/lumo_v6_sapphire_playful_satchel.webp",
+        "sapphire_cheeky_none": "assets/avatar_prototype/lumo_v6_sapphire_cheeky_none.png",
+        "sapphire_cheeky_scarf": "assets/avatar_prototype/lumo_v6_sapphire_cheeky_scarf.webp",
+        "sapphire_cheeky_satchel": "assets/avatar_prototype/lumo_v6_sapphire_cheeky_satchel.webp",
+        "amethyst_friendly_none": "assets/avatar_prototype/lumo_v6_amethyst_friendly_none.webp",
+        "amethyst_friendly_scarf": "assets/avatar_prototype/lumo_v6_amethyst_friendly_scarf.webp",
+        "amethyst_friendly_satchel": "assets/avatar_prototype/lumo_v6_amethyst_friendly_satchel.webp",
+        "amethyst_playful_none": "assets/avatar_prototype/lumo_v6_amethyst_playful_none.webp",
+        "amethyst_playful_scarf": "assets/avatar_prototype/lumo_v6_amethyst_playful_scarf.webp",
+        "amethyst_playful_satchel": "assets/avatar_prototype/lumo_v6_amethyst_playful_satchel.webp",
+        "amethyst_cheeky_none": "assets/avatar_prototype/lumo_v6_amethyst_cheeky_none.webp",
+        "amethyst_cheeky_scarf": "assets/avatar_prototype/lumo_v6_amethyst_cheeky_scarf.webp",
+        "amethyst_cheeky_satchel": "assets/avatar_prototype/lumo_v6_amethyst_cheeky_satchel.webp",
+        "amber_friendly_none": "assets/avatar_prototype/lumo_v6_amber_friendly_none.webp",
+        "amber_friendly_scarf": "assets/avatar_prototype/lumo_v6_amber_friendly_scarf.webp",
+        "amber_friendly_satchel": "assets/avatar_prototype/lumo_v6_amber_friendly_satchel.webp",
+        "amber_playful_none": "assets/avatar_prototype/lumo_v6_amber_playful_none.webp",
+        "amber_playful_scarf": "assets/avatar_prototype/lumo_v6_amber_playful_scarf.webp",
+        "amber_playful_satchel": "assets/avatar_prototype/lumo_v6_amber_playful_satchel.webp",
+        "amber_cheeky_none": "assets/avatar_prototype/lumo_v6_amber_cheeky_none.webp",
+        "amber_cheeky_scarf": "assets/avatar_prototype/lumo_v6_amber_cheeky_scarf.webp",
+        "amber_cheeky_satchel": "assets/avatar_prototype/lumo_v6_amber_cheeky_satchel.webp"
+      }
+    },
+    "pixl": {
+      "name": "Pixl",
+      "defaultColour": "moongold",
+      "colours": [
+        {
+          "id": "moongold",
+          "label": "Moongold",
+          "swatch": "#efb84e"
+        },
+        {
+          "id": "rosewood",
+          "label": "Rosewood",
+          "swatch": "#b96081"
+        },
+        {
+          "id": "midnight",
+          "label": "Midnight",
+          "swatch": "#35435d"
+        }
+      ],
+      "portrait": {
+        "scale": 1.6,
+        "left": -0.43,
+        "top": -0.01
+      },
+      "assets": {
+        "moongold_friendly_none": "assets/avatar_prototype/pixl_v10_moongold_friendly_none.webp",
+        "moongold_friendly_scarf": "assets/avatar_prototype/pixl_v10_moongold_friendly_scarf.png",
+        "moongold_friendly_satchel": "assets/avatar_prototype/pixl_v10_moongold_friendly_satchel.png",
+        "moongold_playful_none": "assets/avatar_prototype/pixl_v10_moongold_playful_none.webp",
+        "moongold_playful_scarf": "assets/avatar_prototype/pixl_v10_moongold_playful_scarf.png",
+        "moongold_playful_satchel": "assets/avatar_prototype/pixl_v10_moongold_playful_satchel.png",
+        "moongold_cheeky_none": "assets/avatar_prototype/pixl_v10_moongold_cheeky_none.webp",
+        "moongold_cheeky_scarf": "assets/avatar_prototype/pixl_v10_moongold_cheeky_scarf.png",
+        "moongold_cheeky_satchel": "assets/avatar_prototype/pixl_v10_moongold_cheeky_satchel.png",
+        "rosewood_friendly_none": "assets/avatar_prototype/pixl_v10_rosewood_friendly_none.png",
+        "rosewood_friendly_scarf": "assets/avatar_prototype/pixl_v10_rosewood_friendly_scarf.png",
+        "rosewood_friendly_satchel": "assets/avatar_prototype/pixl_v10_rosewood_friendly_satchel.png",
+        "rosewood_playful_none": "assets/avatar_prototype/pixl_v10_rosewood_playful_none.png",
+        "rosewood_playful_scarf": "assets/avatar_prototype/pixl_v10_rosewood_playful_scarf.png",
+        "rosewood_playful_satchel": "assets/avatar_prototype/pixl_v10_rosewood_playful_satchel.png",
+        "rosewood_cheeky_none": "assets/avatar_prototype/pixl_v10_rosewood_cheeky_none.png",
+        "rosewood_cheeky_scarf": "assets/avatar_prototype/pixl_v10_rosewood_cheeky_scarf.png",
+        "rosewood_cheeky_satchel": "assets/avatar_prototype/pixl_v10_rosewood_cheeky_satchel.png",
+        "midnight_friendly_none": "assets/avatar_prototype/pixl_v10_midnight_friendly_none.png",
+        "midnight_friendly_scarf": "assets/avatar_prototype/pixl_v10_midnight_friendly_scarf.png",
+        "midnight_friendly_satchel": "assets/avatar_prototype/pixl_v10_midnight_friendly_satchel.png",
+        "midnight_playful_none": "assets/avatar_prototype/pixl_v10_midnight_playful_none.png",
+        "midnight_playful_scarf": "assets/avatar_prototype/pixl_v10_midnight_playful_scarf.png",
+        "midnight_playful_satchel": "assets/avatar_prototype/pixl_v10_midnight_playful_satchel.png",
+        "midnight_cheeky_none": "assets/avatar_prototype/pixl_v10_midnight_cheeky_none.png",
+        "midnight_cheeky_scarf": "assets/avatar_prototype/pixl_v10_midnight_cheeky_scarf.png",
+        "midnight_cheeky_satchel": "assets/avatar_prototype/pixl_v10_midnight_cheeky_satchel.png"
+      }
+    },
+    "miri": {
+      "name": "Miri",
+      "defaultColour": "blush",
+      "colours": [
+        {
+          "id": "blush",
+          "label": "Blush Pink",
+          "swatch": "#da7893"
+        },
+        {
+          "id": "lilac",
+          "label": "Lilac Cream",
+          "swatch": "#b7a1df"
+        },
+        {
+          "id": "apricot",
+          "label": "Soft Apricot",
+          "swatch": "#efad89"
+        }
+      ],
+      "portrait": {
+        "scale": 1.9,
+        "left": -0.19,
+        "top": -0.25
+      },
+      "assets": {
+        "blush_friendly_none": "assets/avatar_prototype/miri_v4_blush_friendly_none.webp",
+        "blush_friendly_scarf": "assets/avatar_prototype/miri_v4_blush_friendly_scarf.webp",
+        "blush_friendly_satchel": "assets/avatar_prototype/miri_v4_blush_friendly_satchel.webp",
+        "blush_playful_none": "assets/avatar_prototype/miri_v4_blush_playful_none.webp",
+        "blush_playful_scarf": "assets/avatar_prototype/miri_v4_blush_playful_scarf.webp",
+        "blush_playful_satchel": "assets/avatar_prototype/miri_v4_blush_playful_satchel.webp",
+        "blush_cheeky_none": "assets/avatar_prototype/miri_v4_blush_cheeky_none.webp",
+        "blush_cheeky_scarf": "assets/avatar_prototype/miri_v4_blush_cheeky_scarf.webp",
+        "blush_cheeky_satchel": "assets/avatar_prototype/miri_v4_blush_cheeky_satchel.webp",
+        "lilac_friendly_none": "assets/avatar_prototype/miri_v4_lilac_friendly_none.webp",
+        "lilac_friendly_scarf": "assets/avatar_prototype/miri_v4_lilac_friendly_scarf.webp",
+        "lilac_friendly_satchel": "assets/avatar_prototype/miri_v4_lilac_friendly_satchel.webp",
+        "lilac_playful_none": "assets/avatar_prototype/miri_v4_lilac_playful_none.webp",
+        "lilac_playful_scarf": "assets/avatar_prototype/miri_v4_lilac_playful_scarf.webp",
+        "lilac_playful_satchel": "assets/avatar_prototype/miri_v4_lilac_playful_satchel.webp",
+        "lilac_cheeky_none": "assets/avatar_prototype/miri_v4_lilac_cheeky_none.webp",
+        "lilac_cheeky_scarf": "assets/avatar_prototype/miri_v4_lilac_cheeky_scarf.webp",
+        "lilac_cheeky_satchel": "assets/avatar_prototype/miri_v4_lilac_cheeky_satchel.webp",
+        "apricot_friendly_none": "assets/avatar_prototype/miri_v4_apricot_friendly_none.webp",
+        "apricot_friendly_scarf": "assets/avatar_prototype/miri_v4_apricot_friendly_scarf.webp",
+        "apricot_friendly_satchel": "assets/avatar_prototype/miri_v4_apricot_friendly_satchel.webp",
+        "apricot_playful_none": "assets/avatar_prototype/miri_v4_apricot_playful_none.webp",
+        "apricot_playful_scarf": "assets/avatar_prototype/miri_v4_apricot_playful_scarf.webp",
+        "apricot_playful_satchel": "assets/avatar_prototype/miri_v4_apricot_playful_satchel.webp",
+        "apricot_cheeky_none": "assets/avatar_prototype/miri_v4_apricot_cheeky_none.webp",
+        "apricot_cheeky_scarf": "assets/avatar_prototype/miri_v4_apricot_cheeky_scarf.webp",
+        "apricot_cheeky_satchel": "assets/avatar_prototype/miri_v4_apricot_cheeky_satchel.webp"
+      }
+    },
+    "croft": {
+      "name": "Croft",
+      "defaultColour": "moss",
+      "colours": [
+        {
+          "id": "moss",
+          "label": "Moss / Sage",
+          "swatch": "#82975b"
+        },
+        {
+          "id": "earth",
+          "label": "Earthy Brown / Stone",
+          "swatch": "#876343"
+        },
+        {
+          "id": "lantern",
+          "label": "Lantern Dusk",
+          "swatch": "#b96330"
+        }
+      ],
+      "portrait": {
+        "scale": 2,
+        "left": -0.03,
+        "top": -0.09
+      },
+      "assets": {
+        "moss_friendly_none": "assets/avatar_prototype/croft_v4_moss_friendly_none.webp",
+        "moss_friendly_scarf": "assets/avatar_prototype/croft_v4_moss_friendly_scarf.webp",
+        "moss_friendly_satchel": "assets/avatar_prototype/croft_v4_moss_friendly_satchel.webp",
+        "moss_playful_none": "assets/avatar_prototype/croft_v4_moss_playful_none.webp",
+        "moss_playful_scarf": "assets/avatar_prototype/croft_v4_moss_playful_scarf.webp",
+        "moss_playful_satchel": "assets/avatar_prototype/croft_v4_moss_playful_satchel.webp",
+        "moss_cheeky_none": "assets/avatar_prototype/croft_v4_moss_cheeky_none.webp",
+        "moss_cheeky_scarf": "assets/avatar_prototype/croft_v4_moss_cheeky_scarf.webp",
+        "moss_cheeky_satchel": "assets/avatar_prototype/croft_v4_moss_cheeky_satchel.webp",
+        "earth_friendly_none": "assets/avatar_prototype/croft_v4_earth_friendly_none.webp",
+        "earth_friendly_scarf": "assets/avatar_prototype/croft_v4_earth_friendly_scarf.webp",
+        "earth_friendly_satchel": "assets/avatar_prototype/croft_v4_earth_friendly_satchel.webp",
+        "earth_playful_none": "assets/avatar_prototype/croft_v4_earth_playful_none.webp",
+        "earth_playful_scarf": "assets/avatar_prototype/croft_v4_earth_playful_scarf.webp",
+        "earth_playful_satchel": "assets/avatar_prototype/croft_v4_earth_playful_satchel.webp",
+        "earth_cheeky_none": "assets/avatar_prototype/croft_v4_earth_cheeky_none.webp",
+        "earth_cheeky_scarf": "assets/avatar_prototype/croft_v4_earth_cheeky_scarf.webp",
+        "earth_cheeky_satchel": "assets/avatar_prototype/croft_v4_earth_cheeky_satchel.webp",
+        "lantern_friendly_none": "assets/avatar_prototype/croft_v4_lantern_friendly_none.webp",
+        "lantern_friendly_scarf": "assets/avatar_prototype/croft_v4_lantern_friendly_scarf.webp",
+        "lantern_friendly_satchel": "assets/avatar_prototype/croft_v4_lantern_friendly_satchel.webp",
+        "lantern_playful_none": "assets/avatar_prototype/croft_v4_lantern_playful_none.webp",
+        "lantern_playful_scarf": "assets/avatar_prototype/croft_v4_lantern_playful_scarf.webp",
+        "lantern_playful_satchel": "assets/avatar_prototype/croft_v4_lantern_playful_satchel.webp",
+        "lantern_cheeky_none": "assets/avatar_prototype/croft_v4_lantern_cheeky_none.webp",
+        "lantern_cheeky_scarf": "assets/avatar_prototype/croft_v4_lantern_cheeky_scarf.webp",
+        "lantern_cheeky_satchel": "assets/avatar_prototype/croft_v4_lantern_cheeky_satchel.webp"
+      }
+    }
+  }
+}

@@ -17,6 +17,8 @@ import 'journey/journey_guidance_session.dart';
 import 'friendship_moment_notice.dart';
 import 'navigation/natter_history_router.dart';
 import 'family/family_message_repository.dart';
+import 'avatar/own_avatar_identity.dart';
+import 'avatar/friend_avatar_identity.dart';
 
 Future<User> ensureSignedIn() async {
   final auth = FirebaseAuth.instance;
@@ -620,6 +622,7 @@ class NatterChildTopBar extends StatelessWidget implements PreferredSizeWidget {
   const NatterChildTopBar({
     super.key,
     required this.profileIcon,
+    this.profilePortrait,
     required this.friendCode,
     required this.onProfileTap,
     required this.onFriendCodeTap,
@@ -627,6 +630,7 @@ class NatterChildTopBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   final IconData profileIcon;
+  final Widget? profilePortrait;
   final String friendCode;
   final VoidCallback onProfileTap;
   final VoidCallback onFriendCodeTap;
@@ -684,7 +688,7 @@ class NatterChildTopBar extends StatelessWidget implements PreferredSizeWidget {
                         ),
                       ),
                       alignment: Alignment.center,
-                      child: Icon(
+                      child: profilePortrait ?? Icon(
                         profileIcon,
                         color: NatterChildTheme.textPrimary,
                         size: 22,
@@ -4732,6 +4736,7 @@ class ParentChildProfile {
   final String childId;
   final String name;
   final String avatar;
+  final Object? avatarSelection;
   final String accessCode;
   final String friendCode;
   final bool linkedDevice;
@@ -4740,6 +4745,7 @@ class ParentChildProfile {
     required this.childId,
     required this.name,
     required this.avatar,
+    this.avatarSelection,
     required this.accessCode,
     required this.friendCode,
     required this.linkedDevice,
@@ -4754,6 +4760,7 @@ class ParentChildProfile {
       childId: doc.id,
       name: (data['name'] ?? '').toString(),
       avatar: (data['avatar'] ?? 'owl').toString(),
+      avatarSelection: data['avatarSelection'],
       accessCode: (data['accessCode'] ?? '').toString(),
       friendCode: (data['friendCode'] ?? '').toString(),
       linkedDevice: data['linkedDevice'] == true,
@@ -4792,6 +4799,19 @@ class AppState extends ChangeNotifier {
   String? get activeParentId => _childSession?.parentId;
   String? get activeChildName => _childSession?.childName;
   String? get activeChildAvatar => _childSession?.childAvatar;
+
+  NatterOwnAvatarSource? get ownAvatarSource {
+    final session = _childSession;
+    if (session == null) return null;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid == session.parentId) return null;
+    return NatterOwnAvatarSource(
+      document: childDocRef(),
+      authUid: uid,
+      isCurrentSession: () => _childSession?.parentId == session.parentId &&
+          _childSession?.childId == session.childId,
+    );
+  }
 
   String? activeQuest;
   bool hasCompletedQuest = false;
@@ -11123,10 +11143,15 @@ class ParentHomeScreen extends StatelessWidget {
                         ),
                       ),
                       alignment: Alignment.center,
-                      child: Icon(
-                        _avatarIcon(child.avatar),
-                        color: Colors.white,
-                        size: 25,
+                      child: NatterSavedAvatarPortrait(
+                        key: ValueKey('family-avatar-${child.childId}'),
+                        selectionData: child.avatarSelection,
+                        size: 48,
+                        fallback: Icon(
+                          _avatarIcon(child.avatar),
+                          color: Colors.white,
+                          size: 25,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -18257,8 +18282,8 @@ class _AvatarBuilderScreenState extends State<AvatarBuilderScreen> {
   }
 }
 
-/// A child-owned identity space. Avatar customisation remains future work;
-/// do not reintroduce legacy levels, points, badges or the old builder here.
+/// A child-owned identity space with optional character creation.
+/// Do not reintroduce legacy levels, points, badges or the old builder here.
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
@@ -18352,6 +18377,7 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final name = state.effectiveChildName;
+    final ownAvatar = state.ownAvatarSource;
     final friendCode = (state.activeChildFriendCode ?? '').trim();
 
     return BrandScaffold(
@@ -18443,13 +18469,14 @@ class ProfileScreen extends StatelessWidget {
                             ),
                           ],
                         ),
-                        child: Text(
-                          _initialFor(name),
-                          style: NatterChildTheme.screenTitle.copyWith(
-                            fontSize: 52,
-                            color: NatterChildTheme.textPrimary,
-                          ),
-                        ),
+                        child: ownAvatar == null
+                            ? Text(_initialFor(name), style: NatterChildTheme.screenTitle.copyWith(fontSize: 52))
+                            : NatterOwnAvatarPortrait(
+                                key: ValueKey(ownAvatar.document.path + ownAvatar.authUid),
+                                source: ownAvatar,
+                                size: 106,
+                                fallback: Text(_initialFor(name), style: NatterChildTheme.screenTitle.copyWith(fontSize: 52)),
+                              ),
                       ),
                       const SizedBox(height: NatterChildTheme.spaceXl),
                       Text(
@@ -18465,6 +18492,17 @@ class ProfileScreen extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: NatterChildTheme.screenSubtitle,
                       ),
+                      if (ownAvatar != null) ...[
+                        const SizedBox(height: NatterChildTheme.spaceXl),
+                        NatterChildPrimaryButton(
+                          label: 'My character',
+                          icon: Icons.auto_awesome_rounded,
+                          onPressed: () => Navigator.push<void>(
+                            context,
+                            calmRoute<void>(NatterOwnAvatarEditor(source: ownAvatar)),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -21308,6 +21346,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
+    final ownAvatar = state.ownAvatarSource;
     final schoolFriends = state.sameSchoolFriends;
     final yearFriends = state.sameYearFriends;
     final realApprovedContacts = state.approvedContacts.where((f) {
@@ -21331,6 +21370,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
       background: const NatterChildBackground(),
       appBar: NatterChildTopBar(
         profileIcon: _avatarIcon(state.effectiveChildAvatar),
+        profilePortrait: ownAvatar == null ? null : NatterOwnAvatarPortrait(
+          key: ValueKey(ownAvatar.document.path + ownAvatar.authUid),
+          source: ownAvatar,
+          size: 34,
+          fallback: Icon(_avatarIcon(state.effectiveChildAvatar), color: NatterChildTheme.textPrimary, size: 22),
+        ),
         friendCode: state.activeChildFriendCode ?? '',
         onProfileTap: () =>
             Navigator.push(context, calmRoute(const ProfileScreen())),
@@ -21540,7 +21585,35 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                               repairMomentum: repairMomentum,
                                             );
 
+                                        final viewerId = state.activeChildId;
+                                        final participants = conversation.participantChildIds;
+                                        final canShowAvatar = ownAvatar != null &&
+                                            viewerId != null &&
+                                            conversation.status == 'active' &&
+                                            participants.length == 2 &&
+                                            participants[0] != participants[1] &&
+                                            participants.contains(viewerId);
+                                        final otherId = canShowAvatar
+                                            ? participants.firstWhere((id) => id != viewerId)
+                                            : null;
                                         return NatterChildChatTile(
+                                          key: ValueKey(conversation.id),
+                                          avatar: otherId == null ? null : NatterFriendAvatarPortrait(
+                                            key: ValueKey((conversation.id, ownAvatar!.authUid, viewerId, otherId)),
+                                            conversationId: conversation.id,
+                                            viewer: ownAvatar!,
+                                            viewerChildId: viewerId!,
+                                            friendChildId: otherId,
+                                            sharingPaused: conversation.blockedByChildIds.isNotEmpty,
+                                            fallback: Center(child: Text(
+                                              otherChildName.trim().isEmpty ? '?' : otherChildName.trim()[0].toUpperCase(),
+                                              style: const TextStyle(
+                                                color: NatterChildTheme.textPrimary,
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            )),
+                                          ),
                                           hasFriendshipMoment: conversation
                                                   .friendshipMoment
                                                   ?.isPendingFor(state.activeChildId) ??
