@@ -5,8 +5,6 @@ import '../main.dart'
         NatterBrand,
         NatterChildBackground,
         NatterChildPrimaryButton,
-        NatterChildSurface,
-        NatterChildSurfaceStyle,
         NatterChildTheme;
 import 'avatar_art.dart';
 import 'avatar_catalogue.dart';
@@ -45,7 +43,7 @@ const _titles = [
   'This is me',
 ];
 const _subtitles = [
-  'Pick a friend to represent you on Natter.',
+  'Choose a character to represent you on Natter.',
   'Which colour feels right for you?',
   'Choose an expression you like.',
   'A little extra, if you want one.',
@@ -103,7 +101,7 @@ class _CreatorPageState extends State<_CreatorPage> {
                 constraints: const BoxConstraints(maxWidth: 540),
                 child: Column(children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 20, 8),
+                    padding: const EdgeInsets.fromLTRB(12, 4, 20, 6),
                     child: Row(children: [
                       IconButton(
                         tooltip: widget.step == 0 ? 'Close creator' : 'Back',
@@ -138,7 +136,9 @@ class _CreatorPageState extends State<_CreatorPage> {
                       ),
                     ),
                   ),
-                  Expanded(child: ListView(
+                  Expanded(child: widget.step == 0
+                    ? _characterPage(selection)
+                    : ListView(
                     padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
                     children: [
                       Text(_titles[widget.step],
@@ -147,9 +147,7 @@ class _CreatorPageState extends State<_CreatorPage> {
                       Text(_subtitles[widget.step],
                         style: NatterChildTheme.screenSubtitle),
                       const SizedBox(height: 20),
-                      if (widget.step == 0)
-                        _characterChoices(selection)
-                      else if (selection != null) ...[
+                      if (selection != null) ...[
                         _hero(selection),
                         const SizedBox(height: 16),
                         if (widget.step == 4)
@@ -178,37 +176,104 @@ class _CreatorPageState extends State<_CreatorPage> {
     },
   );
 
-  Widget _characterChoices(NatterAvatarSelection? selection) {
+  /// Fit all six characters between the heading and fixed Continue button.
+  /// On very short viewports or with large accessibility text, scrolling
+  /// remains available rather than clipping content or shrinking text.
+  Widget _characterPage(NatterAvatarSelection? selection) =>
+      LayoutBuilder(builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final heading = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_titles[0], style: NatterChildTheme.screenTitle),
+            const SizedBox(height: 4),
+            Text(_subtitles[0], style: NatterChildTheme.screenSubtitle),
+            const SizedBox(height: 12),
+          ],
+        );
+        if (constraints.maxHeight < 280 || scale > 1.35) {
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            children: [
+              heading,
+              SizedBox(
+                height: 3 * (115 * scale) + 16,
+                child: _characterChoices(selection, forceTwoColumns: true),
+              ),
+            ],
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              heading,
+              Expanded(child: _characterChoices(selection)),
+            ],
+          ),
+        );
+      });
+
+  Widget _characterChoices(
+    NatterAvatarSelection? selection, {
+    bool forceTwoColumns = false,
+  }) {
     final items = widget.catalogue.characters.values.toList();
     return LayoutBuilder(builder: (context, constraints) {
-      final width = (constraints.maxWidth - 12) / 2;
-      return Wrap(spacing: 12, runSpacing: 12, children: [
-        for (final character in items)
-          SizedBox(
-            width: width,
-            child: _ChoiceTile(
-              key: ValueKey('character-${character.id}'),
-              label: character.name,
-              selected: selection?.character == character.id,
-              onTap: () {
-                if (widget.draft.value?.character != character.id) {
-                  widget.draft.value = character.defaultSelection;
-                }
-              },
-              child: NatterAvatarArt(
-                catalogue: widget.catalogue,
-                selection: selection?.character == character.id
-                    ? selection! : character.defaultSelection,
-                size: (width - 20).clamp(32.0, 152.0).toDouble(),
-              ),
+      const gap = 8.0;
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final columns = !forceTwoColumns &&
+              (constraints.maxWidth >= 480 ||
+                  (constraints.maxHeight < 320 && constraints.maxWidth >= 300))
+          ? 3 : 2;
+      final rows = (items.length / columns).ceil();
+      final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+      final availableHeight =
+          (constraints.maxHeight - gap * (rows - 1)) / rows;
+      final minHeight = 86.0 * scale.clamp(1.0, 3.0);
+      final height = availableHeight.clamp(minHeight, 176.0 * scale.clamp(1.0, 3.0)).toDouble();
+      final labelRoom = (scale > 1.35 ? 40 : 20) * scale;
+      final imageSize = (height - 27 - labelRoom)
+          .clamp(20.0, 152.0).toDouble()
+          .clamp(20.0, (width - 20).clamp(20.0, 152.0).toDouble()).toDouble();
+      return GridView.builder(
+        padding: EdgeInsets.zero,
+        physics: availableHeight >= minHeight
+            ? const NeverScrollableScrollPhysics()
+            : const ClampingScrollPhysics(),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          crossAxisSpacing: gap,
+          mainAxisSpacing: gap,
+          mainAxisExtent: height,
+        ),
+        itemCount: items.length,
+        itemBuilder: (context, index) {
+          final character = items[index];
+          return _ChoiceTile(
+            key: ValueKey('character-${character.id}'),
+            label: character.name,
+            selected: selection?.character == character.id,
+            centered: true,
+            onTap: () {
+              if (widget.draft.value?.character != character.id) {
+                widget.draft.value = character.defaultSelection;
+              }
+            },
+            child: NatterAvatarArt(
+              catalogue: widget.catalogue,
+              selection: selection?.character == character.id
+                  ? selection! : character.defaultSelection,
+              size: imageSize,
             ),
-          ),
-      ]);
+          );
+        },
+      );
     });
   }
 
-  Widget _hero(NatterAvatarSelection selection) => NatterChildSurface(
-    style: NatterChildSurfaceStyle.hero,
+  Widget _hero(NatterAvatarSelection selection) => _CreatorGlass(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
     child: Column(children: [
       LayoutBuilder(builder: (context, constraints) => Center(
@@ -270,8 +335,7 @@ class _CreatorPageState extends State<_CreatorPage> {
   }
 
   Widget _identityPreview(NatterAvatarSelection selection) =>
-      NatterChildSurface(
-        style: NatterChildSurfaceStyle.quiet,
+      _CreatorGlass(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             NatterAvatarArt(catalogue: widget.catalogue,
@@ -303,12 +367,14 @@ class _ChoiceTile extends StatelessWidget {
   const _ChoiceTile({
     super.key, required this.label, required this.selected,
     required this.onTap, required this.child,
+    this.centered = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final Widget child;
+  final bool centered;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -318,11 +384,15 @@ class _ChoiceTile extends StatelessWidget {
     onTap: onTap,
     excludeSemantics: true,
     child: Material(
-      color: selected ? NatterChildTheme.surfaceRaised : NatterChildTheme.surface,
+      color: selected
+          ? NatterChildTheme.connect.withValues(alpha: 0.10)
+          : NatterChildTheme.surface.withValues(alpha: 0.14),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(NatterChildTheme.radiusMedium),
         side: BorderSide(
-          color: selected ? NatterChildTheme.connect : NatterChildTheme.borderStrong,
+          color: selected
+              ? NatterChildTheme.connect.withValues(alpha: 0.85)
+              : Colors.white.withValues(alpha: 0.09),
           width: selected ? 2 : 1,
         ),
       ),
@@ -331,7 +401,10 @@ class _ChoiceTile extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(8),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          child: Column(
+            mainAxisSize: centered ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
             Stack(alignment: Alignment.topRight, children: [
               Center(child: child),
               if (selected)
@@ -345,5 +418,28 @@ class _ChoiceTile extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+/// Quiet translucent surfaces follow the live Chats glass treatment rather
+/// than the heavier solid prototype panels. No expensive per-tile blur.
+class _CreatorGlass extends StatelessWidget {
+  const _CreatorGlass({
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+  });
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: padding,
+    decoration: BoxDecoration(
+      color: NatterChildTheme.surface.withValues(alpha: 0.14),
+      borderRadius: BorderRadius.circular(NatterChildTheme.radiusLarge),
+      border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
+    ),
+    child: child,
   );
 }
