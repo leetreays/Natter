@@ -45,7 +45,9 @@ test('active canonical conversations allow valid temporary block states', () => 
 const enabled = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 const app = enabled ? initializeApp({projectId: 'demo-natter-avatar'}, 'avatar-projection-test') : null;
 const db = enabled ? getFirestore(app) : null;
-after(async () => { if (app) await deleteApp(app); });
+after(async () => {
+  if (app) await deleteApp(app);
+});
 
 test('server projection bootstrap, edit, revocation and relink', {skip: !enabled}, async () => {
   const convo = db.doc('conversations/' + cid);
