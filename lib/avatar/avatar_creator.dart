@@ -53,10 +53,14 @@ const _subtitles = [
 class _CreatorPage extends StatefulWidget {
   const _CreatorPage({
     required this.catalogue, required this.draft, required this.step,
+    this.onAdvance, this.onBack, this.busy = false,
   });
   final NatterAvatarCatalogue catalogue;
   final ValueNotifier<NatterAvatarSelection?> draft;
   final int step;
+  final VoidCallback? onAdvance;
+  final VoidCallback? onBack;
+  final bool busy;
 
   @override
   State<_CreatorPage> createState() => _CreatorPageState();
@@ -66,7 +70,11 @@ class _CreatorPageState extends State<_CreatorPage> {
   bool _moving = false;
 
   Future<void> _next() async {
-    if (_moving || widget.draft.value == null) return;
+    if (_moving || widget.busy || widget.draft.value == null) return;
+    if (widget.onAdvance != null) {
+      widget.onAdvance!();
+      return;
+    }
     if (widget.step == 4) {
       setState(() => _moving = true);
       Navigator.of(context).pop(widget.draft.value);
@@ -105,7 +113,7 @@ class _CreatorPageState extends State<_CreatorPage> {
                     child: Row(children: [
                       IconButton(
                         tooltip: widget.step == 0 ? 'Close creator' : 'Back',
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: widget.busy ? null : (widget.onBack ?? () => Navigator.of(context).pop()),
                         icon: Icon(widget.step == 0
                             ? Icons.close_rounded : Icons.arrow_back_rounded),
                         color: NatterChildTheme.textPrimary,
@@ -160,10 +168,10 @@ class _CreatorPageState extends State<_CreatorPage> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
                     child: NatterChildPrimaryButton(
-                      label: widget.step == 4 ? 'That’s me!' : 'Continue',
+                      label: widget.busy ? 'Saving…' : widget.step == 4 ? 'That’s me!' : 'Continue',
                       icon: widget.step == 4
                           ? Icons.check_rounded : Icons.arrow_forward_rounded,
-                      enabled: selection != null && !_moving,
+                      enabled: selection != null && !_moving && !widget.busy,
                       onPressed: _next,
                     ),
                   ),
@@ -441,5 +449,80 @@ class _CreatorGlass extends StatelessWidget {
       border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
     ),
     child: child,
+  );
+}
+
+/// Account integration hosts the five steps inside one app history route.
+  /// Draft state belongs to this mount, not to a remembered browser page.
+  /// A failed save leaves the final choice intact and allows a retry.
+class NatterAvatarAccountFlow extends StatefulWidget {
+  const NatterAvatarAccountFlow({
+    super.key,
+    required this.catalogue,
+    required this.initialSelection,
+    required this.onSave,
+  });
+
+  final NatterAvatarCatalogue catalogue;
+  final NatterAvatarSelection? initialSelection;
+  final Future<void> Function(NatterAvatarSelection selection) onSave;
+
+  @override
+  State<NatterAvatarAccountFlow> createState() => _NatterAvatarAccountFlowState();
+}
+
+class _NatterAvatarAccountFlowState extends State<NatterAvatarAccountFlow> {
+  late final ValueNotifier<NatterAvatarSelection?> _draft =
+      ValueNotifier(widget.initialSelection);
+  int _step = 0;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
+
+  void _back() {
+    if (_saving) return;
+    if (_step == 0) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _step--);
+    }
+  }
+
+  Future<void> _advance() async {
+    if (_saving || _draft.value == null) return;
+    if (_step < 4) {
+      setState(() => _step++);
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await widget.onSave(_draft.value!);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Your character could not be saved. Please try again when connected.'),
+      ));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: _CreatorPage(
+      key: ValueKey(_step),
+      catalogue: widget.catalogue,
+      draft: _draft,
+      step: _step,
+      onBack: _back,
+      onAdvance: _advance,
+      busy: _saving,
+    ),
   );
 }
