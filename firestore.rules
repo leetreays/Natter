@@ -98,6 +98,39 @@ service cloud.firestore {
           != conversation.participantChildIds[1];
     }
 
+    // Avatar views rely only on canonical server-created conversation identity
+    // and both server-owned membership references, not client-writable
+    // friendships or approved_contacts documents.
+    function avatarMembershipRef(conversation, conversationId, index) {
+      return /databases/$(database)/documents/parents/$(conversation.participantParentIds[index])/children/$(conversation.participantChildIds[index])/conversation_refs/$(conversationId);
+    }
+
+    function hasAvatarMembership(conversation, conversationId, index) {
+      let ref = avatarMembershipRef(conversation, conversationId, index);
+      return exists(childDoc(
+          conversation.participantParentIds[index],
+          conversation.participantChildIds[index]
+        ))
+        && exists(ref)
+        && get(ref).data.conversationId == conversationId
+        && get(ref).data.friendshipId == conversationId;
+    }
+
+    function canReadFriendAvatar(conversation, conversationId) {
+      return validOneToOneParticipantMapping(conversation)
+        && conversation.status == 'active'
+        && conversation.friendshipId == conversationId
+        && conversationAllowsNewMessages(conversation)
+        && (
+          (isLinkedParticipantAt(conversation, 0)
+            && request.auth.uid != conversation.participantParentIds[0])
+          || (isLinkedParticipantAt(conversation, 1)
+            && request.auth.uid != conversation.participantParentIds[1])
+        )
+        && hasAvatarMembership(conversation, conversationId, 0)
+        && hasAvatarMembership(conversation, conversationId, 1);
+    }
+
     function validBlockedByChildIdsList(conversation, blockedChildIds) {
       return blockedChildIds is list
         && blockedChildIds.size() == blockedChildIds.toSet().size()
@@ -477,6 +510,14 @@ service cloud.firestore {
         && conversationCanonicalIdentityUnchanged()
         && conversationLegacyProjectionFieldsUnchanged()
         && validBlockedByChildIdsUpdate(resource.data);
+
+      // Minimal server-owned projection: get the one document only.
+      // Access is rechecked against the current conversation and both refs.
+      match /avatar_views/{viewId} {
+        allow get: if viewId == 'current'
+          && canReadFriendAvatar(conversationData(conversationId), conversationId);
+        allow list, create, update, delete: if false;
+      }
 
       match /messages/{messageId} {
         allow create: if validNewMessage(conversationData(conversationId));
