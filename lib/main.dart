@@ -18,6 +18,7 @@ import 'friendship_moment_notice.dart';
 import 'navigation/natter_history_router.dart';
 import 'family/family_message_repository.dart';
 import 'avatar/own_avatar_identity.dart';
+import 'avatar/friend_avatar_identity.dart';
 
 Future<User> ensureSignedIn() async {
   final auth = FirebaseAuth.instance;
@@ -21584,7 +21585,35 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                               repairMomentum: repairMomentum,
                                             );
 
+                                        final viewerId = state.activeChildId;
+                                        final participants = conversation.participantChildIds;
+                                        final canShowAvatar = ownAvatar != null &&
+                                            viewerId != null &&
+                                            conversation.status == 'active' &&
+                                            conversation.blockedByChildIds.isEmpty &&
+                                            participants.length == 2 &&
+                                            participants[0] != participants[1] &&
+                                            participants.contains(viewerId);
+                                        final otherId = canShowAvatar
+                                            ? participants.firstWhere((id) => id != viewerId)
+                                            : null;
                                         return NatterChildChatTile(
+                                          key: ValueKey(conversation.id),
+                                          avatar: otherId == null ? null : NatterFriendAvatarPortrait(
+                                            key: ValueKey((conversation.id, ownAvatar!.authUid, viewerId, otherId)),
+                                            conversationId: conversation.id,
+                                            viewer: ownAvatar!,
+                                            viewerChildId: viewerId!,
+                                            friendChildId: otherId,
+                                            fallback: Center(child: Text(
+                                              otherChildName.trim().isEmpty ? '?' : otherChildName.trim()[0].toUpperCase(),
+                                              style: const TextStyle(
+                                                color: NatterChildTheme.textPrimary,
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            )),
+                                          ),
                                           hasFriendshipMoment: conversation
                                                   .friendshipMoment
                                                   ?.isPendingFor(state.activeChildId) ??
