@@ -13,8 +13,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final catalogue = await tester.runAsync(NatterAvatarCatalogue.load);
-    final initial = catalogue!.characters['miri']!.defaultSelection;
+    final catalogue = (await tester.runAsync(() => NatterAvatarCatalogue.load()))!;
+    final initial = catalogue.characters['miri']!.defaultSelection;
     var attempts = 0;
     NatterAvatarSelection? saved;
 
