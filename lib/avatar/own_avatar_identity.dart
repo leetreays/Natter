@@ -56,8 +56,50 @@ Future<NatterAvatarCatalogue> _loadCatalogue() =>
       throw error;
     });
 
-/// A private, child-specific stream. Parent/friend surfaces are deliberately
-/// excluded in this increment. Never show a selection on a permission error.
+/// Render a selection already received through an authorised data source.
+  /// No database requests, account writes or user-controlled image URLs.
+class NatterSavedAvatarPortrait extends StatelessWidget {
+  const NatterSavedAvatarPortrait({
+    super.key,
+    required this.selectionData,
+    required this.fallback,
+    this.size = 48,
+    this.catalogueFuture,
+  });
+
+  final Object? selectionData;
+  final Widget fallback;
+  final double size;
+
+  // Tests can provide the catalogue explicitly. Production uses the shared
+  // bundled catalogue cache, not a separate asset load per family member.
+  final Future<NatterAvatarCatalogue>? catalogueFuture;
+
+  @override
+  Widget build(BuildContext context) {
+    if (selectionData == null) return fallback;
+    return FutureBuilder<NatterAvatarCatalogue>(
+      future: catalogueFuture ?? _loadCatalogue(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError || !snapshot.hasData) return fallback;
+        final catalogue = snapshot.data!;
+        final choice = catalogue.decodeSelection(selectionData);
+        if (choice == null) return fallback;
+        // Use the entire identity as a key so a previous image cannot remain
+        // visible while artwork for a different selection is decoding.
+        return NatterAvatarArt(
+          key: ValueKey(choice),
+          catalogue: catalogue,
+          selection: choice,
+          compact: true,
+          size: size,
+        );
+      },
+    );
+  }
+}
+
+/// A private, child-specific stream. Never show a selection on a permission error.
 class NatterOwnAvatarPortrait extends StatefulWidget {
   const NatterOwnAvatarPortrait({
     super.key,
