@@ -4735,6 +4735,7 @@ class ParentChildProfile {
   final String childId;
   final String name;
   final String avatar;
+  final Object? avatarSelection;
   final String accessCode;
   final String friendCode;
   final bool linkedDevice;
@@ -4743,6 +4744,7 @@ class ParentChildProfile {
     required this.childId,
     required this.name,
     required this.avatar,
+    this.avatarSelection,
     required this.accessCode,
     required this.friendCode,
     required this.linkedDevice,
@@ -4757,6 +4759,7 @@ class ParentChildProfile {
       childId: doc.id,
       name: (data['name'] ?? '').toString(),
       avatar: (data['avatar'] ?? 'owl').toString(),
+      avatarSelection: data['avatarSelection'],
       accessCode: (data['accessCode'] ?? '').toString(),
       friendCode: (data['friendCode'] ?? '').toString(),
       linkedDevice: data['linkedDevice'] == true,
@@ -11139,10 +11142,15 @@ class ParentHomeScreen extends StatelessWidget {
                         ),
                       ),
                       alignment: Alignment.center,
-                      child: Icon(
-                        _avatarIcon(child.avatar),
-                        color: Colors.white,
-                        size: 25,
+                      child: NatterSavedAvatarPortrait(
+                        key: ValueKey('family-avatar-${child.childId}'),
+                        selectionData: child.avatarSelection,
+                        size: 48,
+                        fallback: Icon(
+                          _avatarIcon(child.avatar),
+                          color: Colors.white,
+                          size: 25,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 14),
