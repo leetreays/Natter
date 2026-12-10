@@ -52,6 +52,7 @@ const _subtitles = [
 
 class _CreatorPage extends StatefulWidget {
   const _CreatorPage({
+    super.key,
     required this.catalogue, required this.draft, required this.step,
     this.onAdvance, this.onBack, this.busy = false,
   });
