@@ -5,7 +5,7 @@ import {initializeTestEnvironment} from '@firebase/rules-unit-testing';
 import {initializeApp, deleteApp} from 'firebase/app';
 import {getAuth, connectAuthEmulator, signInAnonymously} from 'firebase/auth';
 import {getFunctions, connectFunctionsEmulator, httpsCallable} from 'firebase/functions';
-import {doc, setDoc, updateDoc, getDoc, deleteDoc} from 'firebase/firestore';
+import {doc, setDoc, updateDoc, getDocFromServer, deleteDoc} from 'firebase/firestore';
 
 const projectId = 'demo-natter-avatar';
 const host = process.env.FIRESTORE_EMULATOR_HOST || '';
@@ -14,7 +14,7 @@ if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host)) {
 }
 
 test('Avatar callable HTTP transport, authorisation and automatic freeze/resume triggers',
-  {timeout: 120000}, async () => {
+  {timeout: 120000}, async (t) => {
     const env = await initializeTestEnvironment({projectId});
     const apps = [];
     const cid = 'avatar-smoke-a_avatar-smoke-b';
@@ -28,7 +28,16 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
     const latest = {...original, colourway: 'lilac', accessory: 'scarf'};
     const finalChoice = {...latest, accessory: 'satchel'};
     const admin = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
-    const read = () => admin(async (db) => (await getDoc(doc(db, view))).data());
+    // withSecurityRulesDisabled resolves to void, not the callback result.
+    // Capture the server snapshot before the temporary context is disposed.
+    const read = async () => {
+      let snapshot;
+      await admin(async (db) => {
+        snapshot = await getDocFromServer(doc(db, view));
+      });
+      assert.ok(snapshot, 'The emulator read must return a snapshot');
+      return snapshot.data();
+    };
     const expected = (choice) => ({
       version: 1, selections: {'avatar-smoke-a': choice, 'avatar-smoke-b': null},
     });
@@ -84,8 +93,10 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       await rejectCode(() => childA.refresh({conversationId: 'bad/path'}), 'permission-denied');
       assert.deepEqual((await childB.refresh({conversationId: cid})).data, {ok: true});
       assert.deepEqual(await read(), expected(original));
+      t.diagnostic('PASS: callable authorization and initial avatar projection');
       await admin((db) => updateDoc(doc(db, a), {avatarSelection: latest}));
       await eventually(() => matches(latest), 'automatic avatar update');
+      t.diagnostic('PASS: automatic avatar update');
 
       await admin((db) => updateDoc(doc(db, convo), {blockedByChildIds: ['avatar-smoke-b']}));
       await admin((db) => updateDoc(doc(db, a), {avatarSelection: finalChoice}));
@@ -93,12 +104,15 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       assert.deepEqual((await childB.refresh({conversationId: cid})).data, {ok: true});
       await delay(1500);
       assert.deepEqual(await read(), expected(latest));
+      t.diagnostic('PASS: frozen avatar unchanged after both refresh calls');
 
       await admin((db) => updateDoc(doc(db, convo), {blockedByChildIds: []}));
       await eventually(() => matches(finalChoice), 'automatic unblocking refresh');
+      t.diagnostic('PASS: automatic unblocking refresh');
       await admin((db) => deleteDoc(doc(db, ref(b))));
       await eventually(async () => (await read()) === undefined, 'membership revocation');
       await rejectCode(() => childA.refresh({conversationId: cid}), 'permission-denied');
+      t.diagnostic('PASS: membership revocation');
     } finally {
       try {
         await admin(async (db) => {
