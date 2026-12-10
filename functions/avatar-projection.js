@@ -49,7 +49,10 @@ function participantMapping(conversation, conversationId) {
       conversation.participantChildIds[0] === conversation.participantChildIds[1] ||
       (conversation.blockedByChildIds !== undefined &&
         (!Array.isArray(conversation.blockedByChildIds) ||
-          conversation.blockedByChildIds.length !== 0))) return null;
+          conversation.blockedByChildIds.some((id) =>
+            !conversation.participantChildIds.includes(id)) ||
+          new Set(conversation.blockedByChildIds).size !==
+            conversation.blockedByChildIds.length))) return null;
   return conversation.participantChildIds.map((childId, index) => ({
     childId, parentId: conversation.participantParentIds[index],
   }));
@@ -89,6 +92,12 @@ async function syncFriendAvatarProjection(db, conversationId, {viewerUid} = {}) 
       tx.delete(projectionRef);
       return;
     }
+    // A block is a quiet pause, not revocation. Preserve the exact last
+    // published view (including its absence). Never seed, refresh, or
+    // delete a view merely because either participant has blocked.
+    // The transaction reads the conversation, so a concurrent block forces
+    // an in-flight publication to retry against the new state.
+    if ((conversation.data().blockedByChildIds || []).length > 0) return;
     const data = {
       version: 1,
       selections: Object.fromEntries(participants.map(({childId}, index) =>
