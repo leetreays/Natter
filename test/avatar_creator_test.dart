@@ -22,8 +22,9 @@ void main() {
     WidgetTester tester,
     ValueChanged<NatterAvatarSelection?> onResult, {
     NatterAvatarSelection? initial,
+    Size viewport = const Size(390, 844),
   }) async {
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = viewport;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -39,6 +40,31 @@ void main() {
     ));
     await tester.tap(find.text('Open creator'));
     await tester.pumpAndSettle();
+  }
+
+  for (final viewport in const [Size(360, 640), Size(390, 730), Size(430, 810)]) {
+    testWidgets('All six characters fit without scrolling at $viewport',
+        (tester) async {
+      await open(tester, (_) {}, viewport: viewport);
+      final grid = find.byType(GridView);
+      expect(grid, findsOneWidget);
+      expect(tester.widget<GridView>(grid).physics,
+          isA<NeverScrollableScrollPhysics>());
+      final bounds = tester.getRect(grid);
+      for (final character in catalogue.characters.keys) {
+        final tile = find.byKey(ValueKey('character-$character'));
+        expect(tile, findsOneWidget);
+        final rect = tester.getRect(tile);
+        expect(rect.top, greaterThanOrEqualTo(bounds.top - 1));
+        expect(rect.bottom, lessThanOrEqualTo(bounds.bottom + 1));
+        expect(rect.left, greaterThanOrEqualTo(bounds.left - 1));
+        expect(rect.right, lessThanOrEqualTo(bounds.right + 1));
+      }
+      expect(find.text('Continue').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Close creator'));
+      await tester.pumpAndSettle();
+    });
   }
 
   testWidgets('Five screens, back retains draft, confirmation returns selection',
