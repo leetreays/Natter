@@ -6,7 +6,7 @@ This is a prioritisation document, not a release commitment.
 
 ## Current delivery sequence — 13 December 2026
 
-**Next:** Finish optional character creation within the child's first-time promises/welcome experience; refine the welcoming ceremony; freeze scope for the proposed Identity & Belonging online test release. Run release gates and obtain approval before merging into main (GitHub Pages auto-deploys on main pushes). Public launch remains a separate decision.
+**Next:** Optional character creation and personalised welcoming ceremony accepted (10/10 and 7/7 on 13 December 2026). Freeze feature scope and begin the Identity & Belonging online test release review. Run release gates and obtain approval before merging into main (GitHub Pages auto-deploys on main pushes). Public launch remains a separate decision.
 
 **Refinement register:** [UX_REFINEMENT_REGISTER.md](UX_REFINEMENT_REGISTER.md) consolidates historical deferred UI/UX items, verification checks, accepted work and release gates. Maintain stable IDs and status; review before every release. Offline/pending delivery issue #17 remains a priority after avatar work. The previous sequence below is historical.
 
