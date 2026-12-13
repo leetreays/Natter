@@ -8,6 +8,7 @@ Stream<T> retryingChatDocumentStream<T>({
   required bool Function(T) isConfirmed,
   required bool Function(Object) retryable,
   required bool Function() isCurrent,
+  void Function(bool willRetry)? onRetryDecision,
   List<Duration> delays = const [
     Duration(milliseconds: 300),
     Duration(seconds: 1),
@@ -36,8 +37,10 @@ Stream<T> retryingChatDocumentStream<T>({
         final old = source;
         source = null;
         if (old != null) unawaited(old.cancel());
+        final willRetry = retryable(error) && attempt < delays.length;
+        onRetryDecision?.call(willRetry);
         output.addError(error, stack);
-        if (retryable(error) && attempt < delays.length) {
+        if (willRetry) {
           timer = Timer(delays[attempt++], attach);
         }
       },
@@ -57,4 +60,21 @@ Stream<T> retryingChatDocumentStream<T>({
     },
   );
   return output.stream;
+}
+
+/// A partial chat list contains only currently authorised conversations.
+/// Keep checking and unavailable states separate from a genuinely empty list.
+class ChatListLoadState<T> {
+  const ChatListLoadState({
+    required this.conversations,
+    this.checking = false,
+    this.unavailable = false,
+  });
+
+  final List<T> conversations;
+  final bool checking;
+  final bool unavailable;
+
+  bool get isConfirmedEmpty =>
+      conversations.isEmpty && !checking && !unavailable;
 }
