@@ -29,7 +29,7 @@ const ready = initializeTestEnvironment({
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'founder_test_access/approved'), {
-      uids: ["auth-a","auth-b","auth-other","parent-a","parent-b"],
+      uids: ['auth-a', 'auth-b', 'auth-other', 'parent-a', 'parent-b'],
     });
     await setDoc(doc(db, 'parents/parent-a/children/child-a'), {
       name: 'Alex', linkedAuthUid: 'auth-a', linkedDevice: true,
