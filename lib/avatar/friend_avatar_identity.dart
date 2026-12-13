@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import 'own_avatar_identity.dart';
+import 'quiet_freeze_trace.dart';
 
 /// Resolve only the other participant from a minimal server-owned view.
 Object? friendSelectionFromView(
@@ -48,6 +49,13 @@ class NatterFriendAvatarPortrait extends StatefulWidget {
 class _NatterFriendAvatarPortraitState extends State<NatterFriendAvatarPortrait> {
   late Stream<DocumentSnapshot<Map<String, dynamic>>> _stream;
   bool _bootstrapRequested = false;
+  String? _lastTrace;
+
+  void _trace(String reason) {
+    if (!quietFreezeDiagnostics || _lastTrace == reason) return;
+    _lastTrace = reason;
+    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(widget.conversationId)} avatar $reason');
+  }
 
   @override
   void initState() {
@@ -57,6 +65,8 @@ class _NatterFriendAvatarPortraitState extends State<NatterFriendAvatarPortrait>
 
   void _bind() {
     _bootstrapRequested = false;
+    _lastTrace = null;
+    _trace('listener attached');
     _stream = widget.viewer.document.firestore.collection('conversations')
         .doc(widget.conversationId).collection('avatar_views').doc('current')
         .snapshots(includeMetadataChanges: true);
@@ -89,7 +99,9 @@ class _NatterFriendAvatarPortraitState extends State<NatterFriendAvatarPortrait>
         await FirebaseFunctions.instanceFor(region: 'europe-west2')
             .httpsCallable('refreshFriendAvatarProjection')
             .call({'conversationId': conversationId});
-      } catch (_) {
+        _trace('bootstrap completed');
+      } catch (error) {
+        _trace('bootstrap error=${QuietFreezeTrace.errorCode(error)}');
         // A denied or unavailable projection is an ordinary initials fallback.
         // Do not repeatedly call the backend on every rebuild.
       }
@@ -104,18 +116,33 @@ class _NatterFriendAvatarPortraitState extends State<NatterFriendAvatarPortrait>
         stream: _stream,
         builder: (context, snapshot) {
           final document = snapshot.data;
-          if (!widget.viewer.isCurrent || snapshot.hasError ||
-              snapshot.connectionState != ConnectionState.active ||
-              document == null || document.metadata.isFromCache ||
-              document.metadata.hasPendingWrites) return widget.fallback;
+          if (!widget.viewer.isCurrent) {
+            _trace('fallback session mismatch');
+            return widget.fallback;
+          }
+          if (snapshot.hasError) {
+            _trace('fallback listener error=${QuietFreezeTrace.errorCode(snapshot.error)}');
+            return widget.fallback;
+          }
+          if (snapshot.connectionState != ConnectionState.active || document == null) {
+            _trace('fallback waiting');
+            return widget.fallback;
+          }
+          if (document.metadata.isFromCache || document.metadata.hasPendingWrites) {
+            _trace('fallback cache=${document.metadata.isFromCache} pending=${document.metadata.hasPendingWrites}');
+            return widget.fallback;
+          }
           if (!document.exists) {
+            _trace('fallback missing view paused=${widget.sharingPaused}');
             _bootstrap();
             return widget.fallback;
           }
+          final selection = friendSelectionFromView(document.data(),
+            viewerChildId: widget.viewerChildId,
+            friendChildId: widget.friendChildId);
+          _trace('confirmed view selectionPresent=${selection != null} paused=${widget.sharingPaused}');
           return NatterSavedAvatarPortrait(
-            selectionData: friendSelectionFromView(document.data(),
-              viewerChildId: widget.viewerChildId,
-              friendChildId: widget.friendChildId),
+            selectionData: selection,
             fallback: widget.fallback,
           );
         },
