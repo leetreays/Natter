@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'avatar_art.dart';
 import 'avatar_catalogue.dart';
 import 'avatar_creator.dart';
+import 'quiet_freeze_trace.dart';
 
 /// Only the linked child's existing private profile is used. No friend
 /// projection, global profile lookup or changes to the legacy avatar field.
@@ -40,12 +41,14 @@ class NatterOwnAvatarSource {
     if (!isCurrent) throw StateError('Child session changed');
     // A transaction requires a server connection. Do not claim success for
     // an offline queued write or update a child whose linkage has changed.
+    QuietFreezeTrace.add('own avatar save requested');
     await document.firestore.runTransaction<void>((transaction) async {
       if (!isCurrent) throw StateError('Child session changed');
       final snapshot = await transaction.get(document);
       if (!owns(snapshot.data())) throw StateError('Child session not linked');
       transaction.update(document, {'avatarSelection': payload});
     });
+    QuietFreezeTrace.add('own avatar save committed');
   }
 }
 
