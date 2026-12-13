@@ -134,6 +134,11 @@ before(async () => {
 
 beforeEach(async () => {
   await testEnvironment.clearFirestore();
+  await testEnvironment.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'founder_test_access/approved'), {
+      uids: Object.values(actors).map((actor) => actor.uid).filter(Boolean),
+    });
+  });
   await seedRequest();
 });
 
