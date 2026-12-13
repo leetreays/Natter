@@ -6,20 +6,6 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Check the temporary founder allowlist once at the allow boundary,
-    // rather than on every nested authentication or participant check.
-    // Missing/malformed configuration must fail closed.
-    function founderApproved() {
-      let approval = get(/databases/$(database)/documents/founder_test_access/approved);
-      return request.auth != null
-        && approval.data.uids is list
-        && request.auth.uid in approval.data.uids;
-    }
-
-    match /founder_test_access/{document=**} {
-      allow read, write: if false;
-    }
-
     function isParent(parentId) {
       return signedIn() && request.auth.uid == parentId;
     }
@@ -368,25 +354,25 @@ service cloud.firestore {
     }
 
     match /parents/{parentId} {
-      allow read, write: if founderApproved() && (isParent(parentId));
+      allow read, write: if isParent(parentId);
 
       match /children/{childId} {
-        allow read: if founderApproved() && (isParent(parentId) || isLinkedChild(parentId, childId));
-        allow create: if founderApproved() && (isParent(parentId));
+        allow read: if isParent(parentId) || isLinkedChild(parentId, childId);
+        allow create: if isParent(parentId);
 
-        allow update: if founderApproved() && ((
+        allow update: if (
           isParent(parentId) || isLinkedChild(parentId, childId)
-        ) && (childLinkageUnchanged() || childLinkageResetOnly()));
+        ) && (childLinkageUnchanged() || childLinkageResetOnly());
 
-        allow delete: if founderApproved() && (isParent(parentId));
+        allow delete: if isParent(parentId);
 
         // Family messages belong only to the linked child and their parent.
         // Never mix these with child-to-child friendship conversations.
         match /family_messages/{messageId} {
-          allow get, list: if founderApproved() && (isParent(parentId)
-            || isLinkedChild(parentId, childId));
+          allow get, list: if isParent(parentId)
+            || isLinkedChild(parentId, childId);
 
-          allow create: if founderApproved() && (signedIn()
+          allow create: if signedIn()
             && request.resource.data.keys().hasOnly([
               'text', 'senderAuthUid', 'senderRole', 'createdAt'
             ])
@@ -407,53 +393,53 @@ service cloud.firestore {
                 request.resource.data.senderRole == 'child'
                 && isLinkedChild(parentId, childId)
               )
-            ));
+            );
 
           allow update, delete: if false;
         }
 
         // Each family member may only read/update their own last-read marker.
         match /family_read_state/{memberRole} {
-          allow get: if founderApproved() && ((
+          allow get: if (
             (memberRole == 'parent' && isParent(parentId))
             || (memberRole == 'child' && isLinkedChild(parentId, childId))
-          ));
+          );
           allow list: if false;
 
-          allow create, update: if founderApproved() && ((
+          allow create, update: if (
             (memberRole == 'parent' && isParent(parentId))
             || (memberRole == 'child' && isLinkedChild(parentId, childId))
           )
             && request.resource.data.keys().hasOnly(['lastReadAt'])
             && request.resource.data.keys().hasAll(['lastReadAt'])
-            && request.resource.data.lastReadAt == request.time);
+            && request.resource.data.lastReadAt == request.time;
 
           allow delete: if false;
         }
 
         match /conversation_refs/{conversationId} {
-          allow get, list: if founderApproved() && (isLinkedChild(parentId, childId));
+          allow get, list: if isLinkedChild(parentId, childId);
           allow create, update, delete: if false;
         }
 
         match /chats/{chatId} {
-          allow read, write: if founderApproved() && (isParent(parentId) || isLinkedChild(parentId, childId));
+          allow read, write: if isParent(parentId) || isLinkedChild(parentId, childId);
 
           match /messages/{messageId} {
-            allow read, write: if founderApproved() && (isParent(parentId) || isLinkedChild(parentId, childId));
+            allow read, write: if isParent(parentId) || isLinkedChild(parentId, childId);
           }
         }
 
         match /contact_requests/{requestId} {
-          allow read, write: if founderApproved() && (isParent(parentId) || isLinkedChild(parentId, childId));
+          allow read, write: if isParent(parentId) || isLinkedChild(parentId, childId);
         }
 
         match /approved_contacts/{contactId} {
-          allow read, write: if founderApproved() && (isParent(parentId) || isLinkedChild(parentId, childId));
+          allow read, write: if isParent(parentId) || isLinkedChild(parentId, childId);
         }
 
         match /signals/{signalId} {
-          allow read, write: if founderApproved() && (isParent(parentId) || isLinkedChild(parentId, childId));
+          allow read, write: if isParent(parentId) || isLinkedChild(parentId, childId);
         }
       }
     }
@@ -461,7 +447,7 @@ service cloud.firestore {
     match /child_access_codes/{code} {
       allow get: if false;
       allow list: if false;
-      allow create: if founderApproved() && (signedIn()
+      allow create: if signedIn()
         && request.auth.uid == request.resource.data.parentId
         && request.resource.data.keys().hasOnly([
           'parentId',
@@ -495,26 +481,26 @@ service cloud.firestore {
         && get(childDoc(
           request.resource.data.parentId,
           request.resource.data.childId
-        )).data.friendCode == request.resource.data.friendCode);
+        )).data.friendCode == request.resource.data.friendCode;
       allow update, delete: if false;
     }
 
     match /child_friend_codes/{code} {
-      allow read, write: if founderApproved();
+      allow read, write: if signedIn();
     }
 
     match /friend_requests/{requestId} {
       allow create: if false;
-      allow read: if founderApproved();
+      allow read: if signedIn();
       allow update: if false;
       allow delete: if false;
     }
 
     match /friendships/{friendshipId} {
-      allow read, write: if founderApproved();
+      allow read, write: if signedIn();
 
       match /{document=**} {
-        allow read, write: if founderApproved();
+        allow read, write: if signedIn();
       }
     }
 
@@ -522,73 +508,73 @@ service cloud.firestore {
       allow create: if false;
       allow delete: if false;
 
-      allow read: if founderApproved() && (isLinkedConversationParticipant(resource.data));
-      allow update: if founderApproved() && (isLinkedConversationParticipant(resource.data)
+      allow read: if isLinkedConversationParticipant(resource.data);
+      allow update: if isLinkedConversationParticipant(resource.data)
         && conversationCanonicalIdentityUnchanged()
         && conversationLegacyProjectionFieldsUnchanged()
-        && validBlockedByChildIdsUpdate(resource.data));
+        && validBlockedByChildIdsUpdate(resource.data);
 
       // Minimal server-owned projection: get the one document only.
       // Access is rechecked against the current conversation and both refs.
       match /avatar_views/{viewId} {
-        allow get: if founderApproved() && (viewId == 'current'
-          && canReadFriendAvatar(conversationData(conversationId), conversationId));
+        allow get: if viewId == 'current'
+          && canReadFriendAvatar(conversationData(conversationId), conversationId);
         allow list, create, update, delete: if false;
       }
 
       match /messages/{messageId} {
-        allow create: if founderApproved() && (validNewMessage(conversationData(conversationId)));
-        allow read: if founderApproved() && (isLinkedConversationParticipant(
+        allow create: if validNewMessage(conversationData(conversationId));
+        allow read: if isLinkedConversationParticipant(
           conversationData(conversationId)
-        ));
-        allow update: if founderApproved() && (validReceiverActionUpdate(
+        );
+        allow update: if validReceiverActionUpdate(
           conversationData(conversationId)
-        ));
+        );
         allow delete: if false;
       }
 
 
       match /typing/{childId} {
-        allow get: if founderApproved() && (isReadableConversationTypingChild(
+        allow get: if isReadableConversationTypingChild(
           conversationData(conversationId),
           childId
-        ));
+        );
         allow list: if false;
 
-        allow create, update: if founderApproved() && (validTypingPresenceWrite(
+        allow create, update: if validTypingPresenceWrite(
           conversationData(conversationId),
           childId
-        ));
-        allow delete: if founderApproved() && (isConversationTypingChild(
+        );
+        allow delete: if isConversationTypingChild(
           conversationData(conversationId),
           childId
-        ));
+        );
       }
 
       match /read_state/{childId} {
-        allow get: if founderApproved() && (isConversationTypingChild(
+        allow get: if isConversationTypingChild(
           conversationData(conversationId),
           childId
-        ));
+        );
         allow list: if false;
 
-        allow create, update: if founderApproved() && (validReadStateWrite(
+        allow create, update: if validReadStateWrite(
           conversationData(conversationId),
           childId
-        ));
+        );
         allow delete: if false;
       }
 
       match /meaningful_moments/{momentId} {
-        allow create: if founderApproved();
-        allow read: if founderApproved();
-        allow update: if founderApproved();
+        allow create: if signedIn();
+        allow read: if signedIn();
+        allow update: if signedIn();
         allow delete: if false;
       }
     }
 
     match /users/{uid} {
-      allow read, write: if founderApproved() && (signedIn() && request.auth.uid == uid);
+      allow read, write: if signedIn() && request.auth.uid == uid;
     }
   }
 }
