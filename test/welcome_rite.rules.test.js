@@ -24,9 +24,6 @@ after(async () => { if (env) await env.cleanup(); });
 test('existing rules permit private welcome checkpoints, atomic save and final completion', async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await setDoc(doc(db, 'founder_test_access/approved'), {
-      uids: ['welcome-auth', 'welcome-other-auth'],
-    });
     await setDoc(doc(db, path), {linkedAuthUid: 'welcome-auth', linkedDevice: true});
     await setDoc(doc(db, otherPath), {
       linkedAuthUid: 'welcome-other-auth', linkedDevice: true,
