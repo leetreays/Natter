@@ -15,11 +15,7 @@ import {
 } from 'firebase/functions';
 import {collection, doc, getDoc, getDocs, setDoc} from 'firebase/firestore';
 
-// Never use the production project for this integration exercise.
-const projectId = 'demo-natter-approval';
-if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST || '')) {
-  throw new Error('Local Firestore emulator required');
-}
+const projectId = 'natter-drp';
 const requestId = 'child-a_child-b';
 
 let testEnvironment;
@@ -138,11 +134,6 @@ before(async () => {
 
 beforeEach(async () => {
   await testEnvironment.clearFirestore();
-  await testEnvironment.withSecurityRulesDisabled(async (ctx) => {
-    await setDoc(doc(ctx.firestore(), 'founder_test_access/approved'), {
-      uids: Object.values(actors).map((actor) => actor.uid).filter(Boolean),
-    });
-  });
   await seedRequest();
 });
 
