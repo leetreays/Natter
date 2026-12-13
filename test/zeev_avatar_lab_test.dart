@@ -19,7 +19,7 @@ void main() {
       find.byKey(const Key('zeev-state-key')),
       180,
     );
-    expect(find.text('zeev_v1_blue_friendly_none'), findsOneWidget);
+    expect(find.text('zeev_v3_blue_friendly_none'), findsOneWidget);
     expect(find.text('Preview only — not saved'), findsOneWidget);
   });
 
@@ -42,7 +42,7 @@ void main() {
       find.byKey(const Key('zeev-state-key')),
       150,
     );
-    expect(find.text('zeev_v1_blue_playful_scarf'), findsOneWidget);
+    expect(find.text('zeev_v3_blue_playful_scarf'), findsOneWidget);
     expect(find.byType(AnimatedSwitcher), findsNothing);
 
     // The live state key is the reliable assertion while the scrollable
@@ -60,7 +60,7 @@ void main() {
       find.byKey(const Key('zeev-state-key')),
       150,
     );
-    expect(find.text('zeev_v1_blue_cheeky_satchel'), findsOneWidget);
+    expect(find.text('zeev_v3_blue_cheeky_satchel'), findsOneWidget);
   });
 
   testWidgets('both Zeev artwork previews switch as complete images', (
@@ -76,21 +76,21 @@ void main() {
         ),
       ),
     );
-    await tester.pumpWidget(previews('zeev_v1_blue_friendly_none'));
+    await tester.pumpWidget(previews('zeev_v3_blue_friendly_none'));
     expect(find.byType(AnimatedSwitcher), findsNothing);
     expect(
-      find.byKey(const ValueKey('zeev_v1_blue_friendly_none')),
+      find.byKey(const ValueKey('zeev_v3_blue_friendly_none')),
       findsNWidgets(2),
     );
 
-    await tester.pumpWidget(previews('zeev_v1_blue_cheeky_satchel'));
+    await tester.pumpWidget(previews('zeev_v3_blue_cheeky_satchel'));
     expect(find.byType(AnimatedSwitcher), findsNothing);
     expect(
-      find.byKey(const ValueKey('zeev_v1_blue_friendly_none')),
+      find.byKey(const ValueKey('zeev_v3_blue_friendly_none')),
       findsNothing,
     );
     expect(
-      find.byKey(const ValueKey('zeev_v1_blue_cheeky_satchel')),
+      find.byKey(const ValueKey('zeev_v3_blue_cheeky_satchel')),
       findsNWidgets(2),
     );
   });
@@ -102,7 +102,7 @@ void main() {
     for (final face in ZeevExpression.values) {
       for (final accessory in ZeevAccessory.values) {
         final path =
-            'assets/avatar_prototype/zeev_v1_blue_${face.name}_${accessory.name}.webp';
+            'assets/avatar_prototype/zeev_v3_blue_${face.name}_${accessory.name}.webp';
         final ByteData data = await rootBundle.load(path);
         expect(data.lengthInBytes, greaterThan(1000), reason: path);
         final bytes = data.buffer.asUint8List(
