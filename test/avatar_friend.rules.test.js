@@ -28,7 +28,7 @@ beforeEach(async () => {
   await env.clearFirestore();
   await admin(async (db) => {
     await setDoc(doc(db, 'founder_test_access/approved'), {
-      uids: ["auth-a","auth-b","stranger","parent-a","parent-b","new-auth-a"],
+      uids: ['auth-a', 'auth-b', 'stranger', 'parent-a', 'parent-b', 'new-auth-a'],
     });
     await setDoc(doc(db, a), {linkedAuthUid: 'auth-a', linkedDevice: true,
       avatarSelection: selection, accessCode: 'PRIVATE-A'});
