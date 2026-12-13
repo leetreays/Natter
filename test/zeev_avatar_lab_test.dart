@@ -35,42 +35,40 @@ void main() {
       matching: find.byType(Scrollable),
     ).first;
 
-    final playful = find.byKey(const Key('zeev-expression-playful'));
-    await tester.scrollUntilVisible(playful, 150, scrollable: labList);
-    await tester.tap(playful);
-    await tester.pump();
+    Future<void> reveal(Finder target, double delta) async {
+      await tester.scrollUntilVisible(target, delta, scrollable: labList);
+      // scrollUntilVisible can finish before the new layout is rendered.
+      await tester.pump();
+      await Scrollable.ensureVisible(
+        tester.element(target),
+        alignment: 0.5,
+        duration: Duration.zero,
+      );
+      await tester.pump();
+      expect(target.hitTestable(), findsOneWidget,
+          reason: 'The control must be visible before interacting: $target');
+    }
 
-    final scarf = find.byKey(const Key('zeev-accessory-scarf'));
-    await tester.scrollUntilVisible(scarf, 150, scrollable: labList);
-    await tester.tap(scarf);
-    await tester.pump();
+    Future<void> choose(String key, double delta) async {
+      final target = find.byKey(Key(key));
+      await reveal(target, delta);
+      await tester.tap(target.hitTestable());
+      await tester.pump();
+    }
 
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('zeev-state-key')),
-      150,
-      scrollable: labList,
-    );
+    final stateKey = find.byKey(const Key('zeev-state-key'));
+    await choose('zeev-expression-playful', 150);
+    await choose('zeev-accessory-scarf', 150);
+    await reveal(stateKey, 150);
     expect(find.text('zeev_v3_blue_playful_scarf'), findsOneWidget);
     expect(find.byType(AnimatedSwitcher), findsNothing);
 
-    // The live state key is the reliable assertion while the scrollable
-    // preview may be offscreen and lazily removed from the widget tree.
-    final cheeky = find.byKey(const Key('zeev-expression-cheeky'));
     // Return towards the expression controls after inspecting the footer.
-    await tester.scrollUntilVisible(cheeky, -150, scrollable: labList);
-    await tester.tap(cheeky);
-    await tester.pump();
-
-    final satchel = find.byKey(const Key('zeev-accessory-satchel'));
-    await tester.scrollUntilVisible(satchel, 150, scrollable: labList);
-    await tester.tap(satchel);
-    await tester.pump();
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('zeev-state-key')),
-      150,
-      scrollable: labList,
-    );
+    await choose('zeev-expression-cheeky', -150);
+    await choose('zeev-accessory-satchel', 150);
+    await reveal(stateKey, 150);
     expect(find.text('zeev_v3_blue_cheeky_satchel'), findsOneWidget);
+    expect(find.byType(AnimatedSwitcher), findsNothing);
   });
 
   testWidgets('both Zeev artwork previews switch as complete images', (
