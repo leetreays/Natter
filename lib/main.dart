@@ -5231,8 +5231,11 @@ class AppState extends ChangeNotifier {
 
           for (final conversationId in addedIds) {
             final subscription = retryingChatDocumentStream<DocumentSnapshot<Map<String, dynamic>>>(
-              watch: () => conversationsRef().doc(conversationId)
-                  .snapshots(includeMetadataChanges: true),
+              watch: () {
+                QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} conversation listener attached');
+                return conversationsRef().doc(conversationId)
+                    .snapshots(includeMetadataChanges: true);
+              },
               isConfirmed: (snapshot) => !snapshot.metadata.isFromCache &&
                   !snapshot.metadata.hasPendingWrites,
               retryable: (error) => error is FirebaseException &&
@@ -21551,6 +21554,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                   outgoing.isNotEmpty || incoming.isNotEmpty;
 
                               return StreamBuilder<List<ConversationRecord>>(
+                                key: ValueKey((_streamParentId, _streamChildId, _streamAuthUid)),
                                 stream: _conversationsStream,
                                 builder: (context, conversationSnapshot) {
                                   if (conversationSnapshot.hasError) {
@@ -21655,7 +21659,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                             participants[0] != participants[1] &&
                                             participants.contains(viewerId);
                                         if (quietFreezeDiagnostics) {
-                                          QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversation.id)} tile avatarEligible=$canShowAvatar paused=${conversation.blockedByChildIds.isNotEmpty}');
+                                          QuietFreezeTrace.tile(conversation.id, eligible: canShowAvatar, paused: conversation.blockedByChildIds.isNotEmpty);
                                         }
                                         final otherId = canShowAvatar
                                             ? participants.firstWhere((id) => id != viewerId)
