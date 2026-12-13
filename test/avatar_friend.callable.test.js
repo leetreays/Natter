@@ -5,7 +5,9 @@ import {initializeTestEnvironment} from '@firebase/rules-unit-testing';
 import {initializeApp, deleteApp} from 'firebase/app';
 import {getAuth, connectAuthEmulator, signInAnonymously} from 'firebase/auth';
 import {getFunctions, connectFunctionsEmulator, httpsCallable} from 'firebase/functions';
-import {doc, setDoc, updateDoc, getDocFromServer, deleteDoc} from 'firebase/firestore';
+import {doc, setDoc, updateDoc, getDocFromServer, deleteDoc,
+  getFirestore, connectFirestoreEmulator, onSnapshot, collection,
+  serverTimestamp, Timestamp, runTransaction} from 'firebase/firestore';
 
 const projectId = 'demo-natter-avatar';
 const host = process.env.FIRESTORE_EMULATOR_HOST || '';
@@ -17,6 +19,8 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
   {timeout: 120000}, async (t) => {
     const env = await initializeTestEnvironment({projectId});
     const apps = [];
+    const subscriptions = [];
+    const listenerErrors = [];
     const cid = 'avatar-smoke-a_avatar-smoke-b';
     const convo = 'conversations/' + cid;
     const view = convo + '/avatar_views/current';
@@ -27,6 +31,10 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       expression: 'friendly', accessory: 'none'};
     const latest = {...original, colourway: 'lilac', accessory: 'scarf'};
     const finalChoice = {...latest, accessory: 'satchel'};
+    const blockerOriginal = {...original, character: 'lumo', colourway: 'sapphire'};
+    const blockerChanged = {...original, character: 'croft', colourway: 'earth'};
+    const message = convo + '/messages/protected-smoke-message';
+    const createdAt = Timestamp.now();
     const admin = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
     // withSecurityRulesDisabled resolves to void, not the callback result.
     // Capture the server snapshot before the temporary context is disposed.
@@ -38,8 +46,8 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       assert.ok(snapshot, 'The emulator read must return a snapshot');
       return snapshot.data();
     };
-    const expected = (choice) => ({
-      version: 1, selections: {'avatar-smoke-a': choice, 'avatar-smoke-b': null},
+    const expected = (choice, blockerChoice = blockerOriginal) => ({
+      version: 1, selections: {'avatar-smoke-a': choice, 'avatar-smoke-b': blockerChoice},
     });
     async function eventually(predicate, label) {
       const until = Date.now() + 25000;
@@ -49,10 +57,10 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       } while (Date.now() < until);
       assert.fail('Timed out waiting for ' + label);
     }
-    const matches = async (choice) => {
+    const matches = async (choice, blockerChoice = blockerOriginal) => {
       const data = await read();
       try {
-        assert.deepEqual(data, expected(choice));
+        assert.deepEqual(data, expected(choice, blockerChoice));
         return true;
       } catch (_) {
         return false;
@@ -66,11 +74,49 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       if (authenticated) await signInAnonymously(auth);
       const functions = getFunctions(app, 'europe-west2');
       connectFunctionsEmulator(functions, '127.0.0.1', 5001);
-      return {uid: auth.currentUser?.uid,
+      const db = getFirestore(app);
+      const [firestoreHost, firestorePort] = host.split(':');
+      connectFirestoreEmulator(db, firestoreHost, Number(firestorePort));
+      return {uid: auth.currentUser?.uid, db,
         refresh: httpsCallable(functions, 'refreshFriendAvatarProjection')};
     }
     const rejectCode = (call, code) =>
       assert.rejects(call, (error) => error.code === 'functions/' + code);
+    function watch(actor, label, ownPath) {
+      const state = {};
+      for (const [key, reference] of [
+        ['conversation', doc(actor.db, convo)],
+        ['avatar', doc(actor.db, view)],
+        ['refs', collection(actor.db, ownPath + '/conversation_refs')],
+      ]) {
+        subscriptions.push(onSnapshot(reference, {includeMetadataChanges: true},
+          (snap) => {
+            if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+            state[key] = key === 'refs' ?
+              snap.docs.find((item) => item.id === cid)?.data() : snap.data();
+          },
+          (error) => listenerErrors.push(label + '/' + key + ': ' + error.code),
+        ));
+      }
+      return state;
+    }
+    function checkListeners() {
+      assert.deepEqual(listenerErrors, [], 'Authenticated live listeners must not lose permission');
+    }
+    async function checkReadable(actor, ownPath, choice, blockerChoice = blockerOriginal) {
+      assert.equal((await getDocFromServer(doc(actor.db, convo))).data().status, 'active');
+      assert.equal((await getDocFromServer(doc(actor.db, ref(ownPath)))).data().conversationId, cid);
+      assert.deepEqual((await getDocFromServer(doc(actor.db, view))).data(),
+        expected(choice, blockerChoice));
+      checkListeners();
+    }
+    async function saveChoice(actor, path, selection) {
+      await runTransaction(actor.db, async (tx) => {
+        const profile = await tx.get(doc(actor.db, path));
+        assert.equal(profile.data().linkedAuthUid, actor.uid);
+        tx.update(doc(actor.db, path), {avatarSelection: selection});
+      });
+    }
     try {
       const childA = await actor('avatar-smoke-a');
       const childB = await actor('avatar-smoke-b');
@@ -78,14 +124,16 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       const signedOut = await actor('avatar-smoke-signed-out', false);
       await admin(async (db) => {
         await setDoc(doc(db, a), {linkedAuthUid: childA.uid, linkedDevice: true,
-          avatarSelection: original});
-        await setDoc(doc(db, b), {linkedAuthUid: childB.uid, linkedDevice: true});
+          name: 'Smoke A', avatarSelection: original});
+        await setDoc(doc(db, b), {linkedAuthUid: childB.uid, linkedDevice: true,
+          name: 'Smoke B', avatarSelection: blockerOriginal});
         for (const p of [a, b]) {
-          await setDoc(doc(db, ref(p)), {conversationId: cid, friendshipId: cid});
+          await setDoc(doc(db, ref(p)), {conversationId: cid, friendshipId: cid, createdAt});
         }
         await setDoc(doc(db, convo), {friendshipId: cid, status: 'active',
           participantChildIds: ['avatar-smoke-a', 'avatar-smoke-b'],
           participantParentIds: ['avatar-smoke-parent-a', 'avatar-smoke-parent-b'],
+          participantNames: ['Smoke A', 'Smoke B'], createdAt,
           blockedByChildIds: []});
       });
       await rejectCode(() => signedOut.refresh({conversationId: cid}), 'unauthenticated');
@@ -94,29 +142,85 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       assert.deepEqual((await childB.refresh({conversationId: cid})).data, {ok: true});
       assert.deepEqual(await read(), expected(original));
       t.diagnostic('PASS: callable authorization and initial avatar projection');
-      await admin((db) => updateDoc(doc(db, a), {avatarSelection: latest}));
+      const watchA = watch(childA, 'sender', a);
+      const watchB = watch(childB, 'receiver', b);
+      await eventually(() => {
+        checkListeners();
+        return [watchA, watchB].every((w) => w.conversation && w.avatar && w.refs);
+      }, 'both authenticated chat listeners');
+      await saveChoice(childA, a, latest);
       await eventually(() => matches(latest), 'automatic avatar update');
       t.diagnostic('PASS: automatic avatar update');
 
-      await admin((db) => updateDoc(doc(db, convo), {blockedByChildIds: ['avatar-smoke-b']}));
-      await admin((db) => updateDoc(doc(db, a), {avatarSelection: finalChoice}));
+      // Reproduce the actual UI sequence: protected delivery first, then
+      // receiver blocks, then the blocking child changes their own avatar.
+      await setDoc(doc(childA.db, message), {
+        text: 'Synthetic protected delivery test', senderUid: 'avatar-smoke-a',
+        senderParentId: 'avatar-smoke-parent-a', senderChildName: 'Smoke A',
+        createdAt: serverTimestamp(), createdAtMs: Date.now(), isFlagged: true,
+        journeySendRoute: 'protected_delivery', receiverAction: '',
+        receiverActionAt: null, receiverActionByChildId: null,
+      });
+      await eventually(() => {
+        checkListeners();
+        return [watchA, watchB].every((w) =>
+          w.refs?.lastMessagePreview === 'Message needs review');
+      }, 'protected-message preview on both chat lists');
+      await checkReadable(childA, a, latest);
+      await checkReadable(childB, b, latest);
+      t.diagnostic('PASS: protected message leaves both avatar and chat reads available');
+
+      await updateDoc(doc(childB.db, message), {
+        receiverAction: 'blocked', receiverActionAt: serverTimestamp(),
+        receiverActionByChildId: 'avatar-smoke-b',
+      });
+      await updateDoc(doc(childB.db, convo), {blockedByChildIds: ['avatar-smoke-b']});
+      await eventually(() => {
+        checkListeners();
+        return [watchA, watchB].every((w) =>
+          w.conversation?.blockedByChildIds?.includes('avatar-smoke-b'));
+      }, 'block visible on both chat listeners');
+      await checkReadable(childA, a, latest);
+      await checkReadable(childB, b, latest);
+      t.diagnostic('PASS: blocking alone preserves both chat and avatar reads');
+
+      await saveChoice(childB, b, blockerChanged);
+      await checkReadable(childA, a, latest);
+      await checkReadable(childB, b, latest);
+      await saveChoice(childA, a, finalChoice);
       assert.deepEqual((await childA.refresh({conversationId: cid})).data, {ok: true});
       assert.deepEqual((await childB.refresh({conversationId: cid})).data, {ok: true});
       await delay(1500);
       assert.deepEqual(await read(), expected(latest));
+      await checkReadable(childA, a, latest);
+      await checkReadable(childB, b, latest);
+      for (const w of [watchA, watchB]) assert.deepEqual(w.avatar, expected(latest));
+      t.diagnostic('PASS: both child avatar edits during block preserve chat access and frozen portraits');
       t.diagnostic('PASS: frozen avatar unchanged after both refresh calls');
 
-      await admin((db) => updateDoc(doc(db, convo), {blockedByChildIds: []}));
-      await eventually(() => matches(finalChoice), 'automatic unblocking refresh');
+      await updateDoc(doc(childB.db, convo), {blockedByChildIds: []});
+      await eventually(() => matches(finalChoice, blockerChanged), 'automatic unblocking refresh');
+      await eventually(() => {
+        checkListeners();
+        return [watchA, watchB].every((w) =>
+          w.avatar?.selections?.['avatar-smoke-a']?.accessory === 'satchel' &&
+          w.avatar?.selections?.['avatar-smoke-b']?.character === 'croft');
+      }, 'both live portraits resume');
+      await checkReadable(childA, a, finalChoice, blockerChanged);
+      await checkReadable(childB, b, finalChoice, blockerChanged);
+      // Revocation intentionally denies future avatar reads, so stop the
+      // continuity watchers before testing that different permission state.
+      subscriptions.splice(0).forEach((stop) => stop());
       t.diagnostic('PASS: automatic unblocking refresh');
       await admin((db) => deleteDoc(doc(db, ref(b))));
       await eventually(async () => (await read()) === undefined, 'membership revocation');
       await rejectCode(() => childA.refresh({conversationId: cid}), 'permission-denied');
       t.diagnostic('PASS: membership revocation');
     } finally {
+      subscriptions.splice(0).forEach((stop) => stop());
       try {
         await admin(async (db) => {
-          for (const p of [ref(a), ref(b), convo, a, b, view]) {
+          for (const p of [message, ref(a), ref(b), convo, a, b, view]) {
             await deleteDoc(doc(db, p));
           }
         });
