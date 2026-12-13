@@ -4,6 +4,8 @@
 
 ## Current checkpoint — Identity & Belonging online test release review
 
+- Founder verified 183/183 local Firestore security tests on 13 December 2026 across core rules, avatar privacy, welcome rite, family messages and journey send routes; 12 suites, zero failures/skips, 32.96 seconds, emulator script exit 0. Java <21 maintenance warning remains. Functions npm ci reported 38 audit findings including dev dependencies (1 critical, 3 high, 33 moderate, 1 low); production-only audit output not yet supplied. Callable and projection suites, lint and deployed backend compatibility remain open. No dependency changes or deployment authorised by this checkpoint.
+
 - Founder verified commit `3087cba6dc623eaab71cf0787b8364b4968bf85a`: all 144 Flutter tests passed in Codespaces (35 seconds); production-equivalent web build succeeded (74 seconds). Independent detached worktree at the same commit completed the chained dependency resolution, full test and release build successfully (67.1 seconds compilation). Old Zeev V1 lab/test paths aligned with approved V3; offscreen test tap corrected without dropping assertions. Clean checkout gate passed; backend, dependency and whole-app review remain open. No deployment performed.
 
 - Founder confirmed Welcome Character Integration V1 (10/10) and Welcome Ceremony V2 (7/7) on 13 December 2026. Ceremony commit 007c81d removes the inactive X, displays the saved account portrait inside the existing seal, and retains the shield for children without a character. Refresh, skip, customisation and Enter Natter were all accepted. No further ceremony work without new evidence.
