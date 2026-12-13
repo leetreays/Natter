@@ -20,6 +20,7 @@ import 'family/family_message_repository.dart';
 import 'avatar/own_avatar_identity.dart';
 import 'avatar/friend_avatar_identity.dart';
 import 'avatar/quiet_freeze_trace.dart';
+import 'avatar/retrying_chat_document.dart';
 
 Future<User> ensureSignedIn() async {
   final auth = FirebaseAuth.instance;
@@ -5121,8 +5122,9 @@ class AppState extends ChangeNotifier {
     required String childId,
   }) {
     final parentId = activeParentId;
+    final authUid = FirebaseAuth.instance.currentUser?.uid;
 
-    if (parentId == null || parentId.isEmpty) {
+    if (parentId == null || parentId.isEmpty || authUid == null) {
       return Stream<List<ConversationRecord>>.value(
         const <ConversationRecord>[],
       );
@@ -5151,13 +5153,18 @@ class AppState extends ChangeNotifier {
           >{};
 
       bool hasProjectionSnapshot = false;
+      bool cancelled = false;
+      bool hasEmitted = false;
+      bool isCurrent() => !cancelled &&
+          activeParentId == parentId && activeChildId == childId &&
+          FirebaseAuth.instance.currentUser?.uid == authUid;
 
       void emitCombinedState() {
-        if (!hasProjectionSnapshot) return;
+        if (!isCurrent() || !hasProjectionSnapshot) return;
 
         final targetIds = projectionByConversationId.keys.toSet();
 
-        if (!loadedConversationIds.containsAll(targetIds)) {
+        if (!hasEmitted && !loadedConversationIds.containsAll(targetIds)) {
           return;
         }
 
@@ -5181,13 +5188,18 @@ class AppState extends ChangeNotifier {
         }
 
         QuietFreezeTrace.add('chat list emitted count=${items.length}');
+        hasEmitted = true;
         controller.add(items);
       }
 
-      final projectionsSubscription = projectionRef.snapshots().listen(
-        (snapshot) async {
-          hasProjectionSnapshot = true;
+      final projectionsSubscription = projectionRef.snapshots(includeMetadataChanges: true).listen(
+        (snapshot) {
+          if (!isCurrent()) return;
           QuietFreezeTrace.add('refs snapshot count=${snapshot.docs.length} cache=${snapshot.metadata.isFromCache} pending=${snapshot.metadata.hasPendingWrites}');
+          // On a fresh account session, do not attach listeners using only
+          // cached membership from the previous authentication state.
+          if (snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites) return;
+          hasProjectionSnapshot = true;
 
           final nextProjections = <String, Map<String, dynamic>>{
             for (final doc in snapshot.docs) doc.id: doc.data(),
@@ -5204,7 +5216,7 @@ class AppState extends ChangeNotifier {
             );
 
             if (subscription != null) {
-              await subscription.cancel();
+              unawaited(subscription.cancel());
             }
 
             conversationSnapshots.remove(conversationId);
@@ -5218,18 +5230,24 @@ class AppState extends ChangeNotifier {
           final addedIds = nextIds.difference(currentIds);
 
           for (final conversationId in addedIds) {
-            final subscription = conversationsRef()
-                .doc(conversationId)
-                .snapshots()
-                .listen(
+            final subscription = retryingChatDocumentStream<DocumentSnapshot<Map<String, dynamic>>>(
+              watch: () => conversationsRef().doc(conversationId)
+                  .snapshots(includeMetadataChanges: true),
+              isConfirmed: (snapshot) => !snapshot.metadata.isFromCache &&
+                  !snapshot.metadata.hasPendingWrites,
+              retryable: (error) => error is FirebaseException &&
+                  const ['permission-denied', 'unavailable', 'deadline-exceeded', 'unauthenticated'].contains(error.code),
+              isCurrent: () => isCurrent() && projectionByConversationId.containsKey(conversationId),
+            ).listen(
                   (conversationSnapshot) {
                     final label = QuietFreezeTrace.conversation(conversationId);
                     final data = conversationSnapshot.data();
                     final blocked = data?['blockedByChildIds'];
                     QuietFreezeTrace.add('$label conversation exists=${conversationSnapshot.exists} active=${data?['status'] == 'active'} blocked=${blocked is List && blocked.isNotEmpty} cache=${conversationSnapshot.metadata.isFromCache} pending=${conversationSnapshot.metadata.hasPendingWrites}');
-                    if (!projectionByConversationId.containsKey(
+                    if (!isCurrent() || !projectionByConversationId.containsKey(
                       conversationId,
-                    )) {
+                    ) || conversationSnapshot.metadata.isFromCache ||
+                        conversationSnapshot.metadata.hasPendingWrites) {
                       return;
                     }
 
@@ -5241,8 +5259,14 @@ class AppState extends ChangeNotifier {
                     emitCombinedState();
                   },
                   onError: (Object error, StackTrace stackTrace) {
-                    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} conversation error=${QuietFreezeTrace.errorCode(error)}');
-                    controller.addError(error, stackTrace);
+                    if (!isCurrent() || !projectionByConversationId.containsKey(conversationId)) return;
+                    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} conversation error=${QuietFreezeTrace.errorCode(error)} isolated');
+                    // Fail closed for this document, not for every friendship.
+                    // The bounded retry can restore it only after a fresh
+                    // server-confirmed snapshot under the current account.
+                    conversationSnapshots.remove(conversationId);
+                    loadedConversationIds.add(conversationId);
+                    emitCombinedState();
                   },
                 );
 
@@ -5252,12 +5276,24 @@ class AppState extends ChangeNotifier {
           emitCombinedState();
         },
         onError: (Object error, StackTrace stackTrace) {
+          if (!isCurrent()) return;
           QuietFreezeTrace.add('refs error=${QuietFreezeTrace.errorCode(error)}');
+          // Membership itself is not confirmed. Unlike an individual chat
+          // error, this must invalidate the whole list.
+          hasProjectionSnapshot = false;
+          projectionByConversationId.clear();
+          conversationSnapshots.clear();
+          loadedConversationIds.clear();
+          for (final subscription in conversationSubscriptions.values) {
+            unawaited(subscription.cancel());
+          }
+          conversationSubscriptions.clear();
           controller.addError(error, stackTrace);
         },
       );
 
       controller.onCancel = () async {
+        cancelled = true;
         QuietFreezeTrace.add('chat source cancelled');
         await projectionsSubscription.cancel();
 
@@ -6754,6 +6790,7 @@ class AppState extends ChangeNotifier {
   }) async {
     if (!hasActiveChildSession) return;
 
+    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} unblock requested');
     await friendshipsRef().doc(friendshipId).set({
       'blockedByChildIds': FieldValue.arrayRemove([activeChildId]),
       'blockedAtByChildId.$activeChildId': FieldValue.delete(),
@@ -6762,6 +6799,7 @@ class AppState extends ChangeNotifier {
     await conversationsRef().doc(conversationId).set({
       'blockedByChildIds': FieldValue.arrayRemove([activeChildId]),
     }, SetOptions(merge: true));
+    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} unblock saved');
   }
 
   Future<void> revealFlaggedConversationMessage({
@@ -19743,6 +19781,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   AppState? _streamOwner;
   String? _streamParentId;
   String? _streamChildId;
+  String? _streamAuthUid;
 
   Stream<List<ChildContactRequest>>? _outgoingRequestsStream;
   Stream<List<ChildContactRequest>>? _incomingRequestsStream;
@@ -19762,12 +19801,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final state = AppStateScope.of(context);
     final parentId = state.activeParentId;
     final childId = state.activeChildId;
+    final authUid = FirebaseAuth.instance.currentUser?.uid;
 
     // Flutter's StreamBuilder needs stable stream identities across rebuilds.
     // Only recreate listeners when the AppState or active child changes.
     if (identical(state, _streamOwner) &&
         parentId == _streamParentId &&
-        childId == _streamChildId) {
+        childId == _streamChildId && authUid == _streamAuthUid) {
       return;
     }
 
@@ -19778,8 +19818,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _streamOwner = state;
     _streamParentId = parentId;
     _streamChildId = childId;
+    _streamAuthUid = authUid;
 
-    if (parentId == null || childId == null) {
+    if (parentId == null || childId == null || authUid == null) {
       _outgoingRequestsStream = null;
       _incomingRequestsStream = null;
       _conversationsStream = null;
