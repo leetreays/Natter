@@ -17198,49 +17198,11 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
               NatterChildTheme.screenHorizontalPadding,
               0,
             ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: NatterChildTheme.iconButtonSize,
-                  height: NatterChildTheme.iconButtonSize,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: () => Navigator.maybePop(context),
-                      borderRadius: BorderRadius.circular(
-                        NatterChildTheme.radiusPill,
-                      ),
-                      splashColor: NatterChildTheme.connect.withValues(
-                        alpha: 0.14,
-                      ),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.045),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.10),
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.close_rounded,
-                          color: NatterChildTheme.textPrimary,
-                          size: 20,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Center(
-                    child: Image.asset(NatterBrand.logoPath, height: 42),
-                  ),
-                ),
-                const SizedBox(
-                  width: NatterChildTheme.iconButtonSize,
-                  height: NatterChildTheme.iconButtonSize,
-                ),
-              ],
+            child: SizedBox(
+              height: NatterChildTheme.iconButtonSize,
+              child: Center(
+                child: Image.asset(NatterBrand.logoPath, height: 42),
+              ),
             ),
           ),
 
@@ -17264,7 +17226,10 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
                     curve: Curves.easeOutBack,
                     child: Column(
                       children: [
-                        _NatterPromiseSeal(badge: badge),
+                        _NatterPromiseSeal(
+                          badge: badge,
+                          source: widget.source,
+                        ),
                         const SizedBox(height: NatterChildTheme.spaceLg),
                         Text(
                           badge.title.toUpperCase(),
@@ -17430,12 +17395,14 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
 }
 
 class _NatterPromiseSeal extends StatelessWidget {
-  const _NatterPromiseSeal({required this.badge});
+  const _NatterPromiseSeal({required this.badge, this.source});
 
   final NatterBadge badge;
+  final NatterOwnAvatarSource? source;
 
   @override
   Widget build(BuildContext context) {
+    final avatarSource = source;
     return DecoratedBox(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
@@ -17500,7 +17467,16 @@ class _NatterPromiseSeal extends StatelessWidget {
                   ],
                 ),
                 alignment: Alignment.center,
-                child: const _NatterShieldMark(size: 64),
+                child: avatarSource == null
+                    ? const _NatterShieldMark(size: 64)
+                    : NatterOwnAvatarPortrait(
+                        key: ValueKey(
+                          avatarSource.document.path + avatarSource.authUid,
+                        ),
+                        source: avatarSource,
+                        size: 106,
+                        fallback: const _NatterShieldMark(size: 64),
+                      ),
               ),
             ),
           ),
