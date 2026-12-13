@@ -10,6 +10,15 @@ class QuietFreezeTrace {
   static final _lines = <String>[];
   static final _aliases = <String, int>{};
   static int _sequence = 0;
+  static final _tileStates = <String, String>{};
+
+  static void tile(String id, {required bool eligible, required bool paused}) {
+    if (!quietFreezeDiagnostics) return;
+    final state = 'tile avatarEligible=$eligible paused=$paused';
+    if (_tileStates[id] == state) return;
+    _tileStates[id] = state;
+    add('${conversation(id)} $state');
+  }
 
   static String conversation(String id) {
     if (!quietFreezeDiagnostics) return '';
