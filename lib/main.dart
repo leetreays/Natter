@@ -9008,9 +9008,6 @@ class _ChildJourneyCodeScreenState extends State<ChildJourneyCodeScreen> {
   bool _loading = false;
   String? _status;
   String? _error;
-  // Reuse only an anonymous session awaiting explicit founder approval.
-  // Normal device switching still signs out the previous child.
-  String? _pendingTestAuthUid;
 
   Future<void> _continue() async {
     final state = AppStateScope.of(context);
@@ -9027,10 +9024,7 @@ class _ChildJourneyCodeScreenState extends State<ChildJourneyCodeScreen> {
       });
 
       final currentUser = FirebaseAuth.instance.currentUser;
-      final retryingApproval = currentUser != null &&
-          currentUser.isAnonymous &&
-          currentUser.uid == _pendingTestAuthUid;
-      if (currentUser != null && !retryingApproval) {
+      if (currentUser != null) {
         await FirebaseAuth.instance.signOut();
       }
 
@@ -9047,7 +9041,6 @@ class _ChildJourneyCodeScreenState extends State<ChildJourneyCodeScreen> {
       if (result == null) {
         throw Exception('That code was not recognised.');
       }
-      _pendingTestAuthUid = null;
 
       if (mounted) {
         setState(() {
@@ -9095,20 +9088,7 @@ class _ChildJourneyCodeScreenState extends State<ChildJourneyCodeScreen> {
 
       setState(() {
         _status = null;
-        final user = FirebaseAuth.instance.currentUser;
-        if (e is FirebaseFunctionsException &&
-            e.code == 'permission-denied' &&
-            e.details is Map &&
-            (e.details as Map)['reason'] == 'founder-test-access-required' &&
-            user != null &&
-            user.isAnonymous) {
-          _pendingTestAuthUid = user.uid;
-          _error = 'This test device needs founder approval. '
-              'Approve its Firebase UID, then tap Continue again. '
-              'UID: ${user.uid}';
-        } else {
-          _error = e.toString().replaceFirst('Exception: ', '');
-        }
+        _error = e.toString().replaceFirst('Exception: ', '');
       });
     } finally {
       if (mounted) {
@@ -14875,9 +14855,6 @@ class _ChildAccessCodeScreenState extends State<ChildAccessCodeScreen> {
   bool _loading = false;
   String? _status;
   String? _error;
-  // Reuse only an anonymous session awaiting explicit founder approval.
-  // Normal device switching still signs out the previous child.
-  String? _pendingTestAuthUid;
 
   @override
   void dispose() {
@@ -14900,10 +14877,7 @@ class _ChildAccessCodeScreenState extends State<ChildAccessCodeScreen> {
       });
 
       final currentUser = FirebaseAuth.instance.currentUser;
-      final retryingApproval = currentUser != null &&
-          currentUser.isAnonymous &&
-          currentUser.uid == _pendingTestAuthUid;
-      if (currentUser != null && !retryingApproval) {
+      if (currentUser != null) {
         await FirebaseAuth.instance.signOut();
       }
 
@@ -14920,7 +14894,6 @@ class _ChildAccessCodeScreenState extends State<ChildAccessCodeScreen> {
       if (result == null) {
         throw Exception('That code was not recognised.');
       }
-      _pendingTestAuthUid = null;
 
       if (mounted) {
         setState(() {
@@ -14968,20 +14941,7 @@ class _ChildAccessCodeScreenState extends State<ChildAccessCodeScreen> {
 
       setState(() {
         _status = null;
-        final user = FirebaseAuth.instance.currentUser;
-        if (e is FirebaseFunctionsException &&
-            e.code == 'permission-denied' &&
-            e.details is Map &&
-            (e.details as Map)['reason'] == 'founder-test-access-required' &&
-            user != null &&
-            user.isAnonymous) {
-          _pendingTestAuthUid = user.uid;
-          _error = 'This test device needs founder approval. '
-              'Approve its Firebase UID, then tap Continue again. '
-              'UID: ${user.uid}';
-        } else {
-          _error = e.toString().replaceFirst('Exception: ', '');
-        }
+        _error = e.toString().replaceFirst('Exception: ', '');
       });
     } finally {
       if (mounted) {
