@@ -2,7 +2,13 @@
 
 **Last updated:** 13 December 2026
 
-## Current checkpoint — Welcome character integration V1 (awaiting verification)
+## Current checkpoint — Identity & Belonging online test release review
+
+- Founder confirmed Welcome Character Integration V1 (10/10) and Welcome Ceremony V2 (7/7) on 13 December 2026. Ceremony commit 007c81d removes the inactive X, displays the saved account portrait inside the existing seal, and retains the shield for children without a character. Refresh, skip, customisation and Enter Natter were all accepted. No further ceremony work without new evidence.
+- Freeze new feature scope. Start whole-app integration and controlled online test release review, not a public launch. Before this documentation update the branch was 179 commits ahead of main and 0 behind; main SHA 4553755dcbe0e8802ded4528537d05334815220d. The comparison includes Firestore rules, Cloud Functions, 162 avatar variations and account/onboarding changes. Recheck final release candidate SHA before deployment.
+- Next: verify clean committed checkout, full Flutter suite and release web build; run backend/emulator checks, lint and audit; test separate authenticated parent/child/friend live updates, messaging, recovery, navigation and isolation. Follow release gates in UX_REFINEMENT_REGISTER.md. Previous visual passes do not prove the full suite passed on the final candidate. Preserve outstanding offline/permission, dependency and maintenance risks. No merge/deployment until review and founder approval.
+
+## Prior checkpoint — Welcome character integration V1 (accepted 13 December 2026)
 
 - Optional character invitation inserted between sealing three promises and the existing welcome ceremony. Reuses the approved five-step account editor. "Maybe later" preserves any existing selection; closing the creator returns to the invitation.
 - New account-owned welcomeRiteStage checkpoints: promises, character, ceremony. Character save and stage advancement are atomic; skipping advances only the stage. Final Enter Natter atomically records completion and clears the pending marker. No change to existing completed accounts or normal avatar editing. Unmarked remembered legacy accounts keep previous Chats routing. A newly linked incomplete profile starts the new flow; unfinished draft selections inside the editor are not persisted until confirmation.
