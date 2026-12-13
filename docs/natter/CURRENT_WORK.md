@@ -1,6 +1,22 @@
 # Natter — Current Work
 
-**Last updated:** 19 November 2026
+**Last updated:** 13 December 2026
+
+## Current checkpoint — Quiet Freeze Recovery V2 accepted
+
+This checkpoint supersedes the historical Brim/Zeev work notes below.
+
+- Founder has accepted all seven Recovery V2 checks in the normal app: flagged delivery retains portraits, blocking retains conversations, frozen appearance persists during avatar edits, switching accounts retains chats, unblocking shows the updated character, refreshing preserves it, and temporary loading is handled gracefully.
+- Six characters (Brim, Zeev, Lumo, Pixl, Miri, Croft), 162 variations, native creator, child account persistence, parent family portraits and approved-friend portraits have been built. Simultaneous parent live-update check remains outstanding.
+- Earlier gates: 169 backend/security tests passed; extended callable/lifecycle integration test passed all 12 checkpoints, including real unlink/relink operations in emulators. Firebase avatar functions and rules deployed for controlled testing, not a public release.
+- Live diagnostics recorded transient permission-denied on an individual conversation following an account switch, followed by a server-confirmed recovery on the third retry. Root cause remains unconfirmed. Keep bounded retries, per-document error isolation, current-session checks and server-confirmed access; never relax access controls to hide the issue.
+- Founder notes the generic "Getting your chats ready…" card can sit above already-loaded chats while a single conversation reconnects, observed following unblocking. Accepted as minor polish; future refinement: distinguish initial loading from partial recovery and use a discreet list-level indicator below available chats, without identifying a friendship or exposing block status.
+- Remaining pre-release items: intermittent permission root-cause investigation, offline loading review, simultaneous live update checks, eight moderate production dependency findings and development dependency review, Java 21 emulator maintenance and existing Cloud Functions runtime review. Keep opt-in diagnostics available for controlled testing only; remove before public release.
+- Next product phase: integrate character creation into the Digital Rite of Passage. Current first-time linked child paths go to PromiseScreen, which records completion before CeremonyScreen. Proposed order: promises → optional character creation (reuse the approved five-step creator) → ceremony → Chats. Decide and test completion/resumption semantics before editing: interruption must not incorrectly mark the Rite complete or overwrite existing identity; established accounts must not repeat onboarding. Character choice must not be a condition of messaging access; legacy initials remain available.
+- Independent child-initiated boundary setting ("Take some space") remains a separate future design review. No changes to production code or security rules at this acceptance checkpoint.
+
+## Historical development log
+
 
 ## Active task
 
