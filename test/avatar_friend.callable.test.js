@@ -7,7 +7,7 @@ import {getAuth, connectAuthEmulator, signInAnonymously, signOut} from 'firebase
 import {getFunctions, connectFunctionsEmulator, httpsCallable} from 'firebase/functions';
 import {doc, setDoc, updateDoc, getDocFromServer, deleteDoc,
   getFirestore, connectFirestoreEmulator, onSnapshot, collection,
-  serverTimestamp, Timestamp, runTransaction, arrayUnion} from 'firebase/firestore';
+  serverTimestamp, Timestamp, runTransaction} from 'firebase/firestore';
 
 const projectId = 'demo-natter-avatar';
 const host = process.env.FIRESTORE_EMULATOR_HOST || '';
@@ -38,8 +38,6 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
     const codeA = 'AVATAR-SMOKE-A';
     const codeB = 'AVATAR-SMOKE-B';
     const admin = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
-    const admit = (uid) => admin((db) =>
-      setDoc(doc(db, 'founder_test_access/approved'), {uids: arrayUnion(uid)}, {merge: true}));
     // withSecurityRulesDisabled resolves to void, not the callback result.
     // Capture the server snapshot before the temporary context is disposed.
     const read = async () => {
@@ -127,7 +125,6 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       const childB = await actor('avatar-smoke-b');
       const stranger = await actor('avatar-smoke-stranger');
       const signedOut = await actor('avatar-smoke-signed-out', false);
-      for (const uid of [childA.uid, childB.uid, stranger.uid]) await admit(uid);
       await admin(async (db) => {
         await setDoc(doc(db, a), {linkedAuthUid: childA.uid, linkedDevice: true,
           name: 'Smoke A', parentId: 'avatar-smoke-parent-a', accessCode: codeA,
@@ -242,7 +239,6 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       await updateDoc(doc(childA.db, a), {linkedAuthUid: null, linkedDevice: false});
       await signOut(childA.auth);
       await signInAnonymously(childB.auth);
-      await admit(childB.uid);
       assert.equal((await childB.claim({accessCode: codeA})).data.childId, 'avatar-smoke-a');
       const switchedA = watchTracked(childB, 'switched-sender', a, bStops);
       await eventually(() => {
@@ -256,7 +252,6 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       await updateDoc(doc(childB.db, a), {linkedAuthUid: null, linkedDevice: false});
       await signOut(childB.auth);
       await signInAnonymously(childB.auth);
-      await admit(childB.uid);
       assert.equal((await childB.claim({accessCode: codeB})).data.childId, 'avatar-smoke-b');
       const switchedB = watchTracked(childB, 'switched-receiver', b, bStops);
       await eventually(() => {
@@ -270,7 +265,6 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
 
       // Restore two authenticated actors for the existing resume assertions.
       await signInAnonymously(childA.auth);
-      await admit(childA.uid);
       assert.equal((await childA.claim({accessCode: codeA})).data.childId, 'avatar-smoke-a');
       const resumedA = watchTracked(childA, 'relinked-sender', a, aStops);
       await checkReadable(childA, a, latest);
