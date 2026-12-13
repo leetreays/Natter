@@ -7572,7 +7572,8 @@ class AppState extends ChangeNotifier {
           final fresh = await source.document.get(const GetOptions(source: Source.server));
           if (!source.owns(fresh.data())) throw StateError('Child session not linked');
           progress = WelcomeRiteProgress.fromProfile(fresh.data()!);
-        } on FirebaseException {
+        } on FirebaseException catch (error) {
+          if (!const ['unavailable', 'deadline-exceeded'].contains(error.code)) rethrow;
           // An offline pending flow can be resumed visually, but no stage
           // can advance until the owned server transaction succeeds.
         }
@@ -15340,7 +15341,7 @@ class HomeScreen extends StatelessWidget {
                       Navigator.push(
                         context,
                         calmRoute(
-                          PromiseScreen(name: state.effectiveChildName),
+                          childWelcomeDestination(state),
                         ),
                       );
                     },
@@ -15406,7 +15407,10 @@ class _RiteScreenState extends State<RiteScreen> {
     await Future.delayed(const Duration(milliseconds: 450));
     if (!mounted) return;
 
-    Navigator.pushReplacement(context, calmRoute(PromiseScreen(name: name)));
+    final state = AppStateScope.of(context);
+    Navigator.pushReplacement(context, calmRoute(state.hasActiveChildSession
+        ? childWelcomeDestination(state)
+        : PromiseScreen(name: name)));
   }
 
   @override
@@ -15473,26 +15477,29 @@ class _RiteScreenState extends State<RiteScreen> {
 // remembered account with no marker keeps the previous Chats startup route.
 Widget childWelcomeDestination(AppState state, {bool remembered = false}) {
   final progress = state.welcomeRiteProgress;
+  final source = state.ownAvatarSource;
   switch (progress.stage) {
     case WelcomeRiteStage.complete:
       return const ChatsScreen();
     case WelcomeRiteStage.character:
-      return WelcomeCharacterScreen(name: state.effectiveChildName, promises: progress.promises);
+      return WelcomeCharacterScreen(name: state.effectiveChildName, promises: progress.promises, source: source);
     case WelcomeRiteStage.ceremony:
-      return CeremonyScreen(name: state.effectiveChildName, promises: progress.promises);
+      return CeremonyScreen(name: state.effectiveChildName, promises: progress.promises, source: source);
     case WelcomeRiteStage.promises:
-      return PromiseScreen(name: state.effectiveChildName);
+      return PromiseScreen(name: state.effectiveChildName, source: source);
     case WelcomeRiteStage.legacy:
       return remembered || state.hasCompletedChildRite
           ? const ChatsScreen()
-          : PromiseScreen(name: state.effectiveChildName);
+          : PromiseScreen(name: state.effectiveChildName, source: source);
   }
 }
 
 class PromiseScreen extends StatefulWidget {
   final String name;
 
-  const PromiseScreen({super.key, required this.name});
+  final NatterOwnAvatarSource? source;
+
+  const PromiseScreen({super.key, required this.name, this.source});
 
   @override
   State<PromiseScreen> createState() => _PromiseScreenState();
@@ -15584,7 +15591,8 @@ class _PromiseScreenState extends State<PromiseScreen> {
     final state = AppStateScope.of(context);
     setState(() => _sealing = true);
     try {
-      final source = state.ownAvatarSource;
+      final source = widget.source;
+      if (source != null && !source.isCurrent) throw StateError('Child session changed');
       if (state.hasActiveChildSession) {
         if (source == null) throw StateError('Child session not linked');
         final progress = await source.beginWelcomeRite();
@@ -15602,7 +15610,7 @@ class _PromiseScreenState extends State<PromiseScreen> {
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       Navigator.pushReplacement(context, calmRoute(source == null
           ? CeremonyScreen(name: widget.name, promises: promises)
-          : WelcomeCharacterScreen(name: widget.name, promises: promises)));
+          : WelcomeCharacterScreen(name: widget.name, promises: promises, source: source)));
     } catch (e) {
       if (!mounted) return;
 
@@ -16956,9 +16964,10 @@ class _JourneyScreenState extends State<JourneyScreen> {
 /// A separate, optional invitation; the approved five-screen creator itself
 /// is reused unchanged. Closing it returns here rather than skipping silently.
 class WelcomeCharacterScreen extends StatefulWidget {
-  const WelcomeCharacterScreen({super.key, required this.name, required this.promises});
+  const WelcomeCharacterScreen({super.key, required this.name, required this.promises, required this.source});
   final String name;
   final List<String> promises;
+  final NatterOwnAvatarSource? source;
 
   @override
   State<WelcomeCharacterScreen> createState() => _WelcomeCharacterScreenState();
@@ -16970,8 +16979,13 @@ class _WelcomeCharacterScreenState extends State<WelcomeCharacterScreen> {
   Future<void> _continue({required bool create}) async {
     if (_busy) return;
     final state = AppStateScope.of(context);
-    final source = state.ownAvatarSource;
-    if (source == null || !source.isCurrent) return;
+    final source = widget.source;
+    if (source == null || !source.isCurrent) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Your welcome is unavailable. Please reopen Natter.'),
+      ));
+      return;
+    }
     setState(() => _busy = true);
     try {
       if (create) {
@@ -16987,7 +17001,7 @@ class _WelcomeCharacterScreenState extends State<WelcomeCharacterScreen> {
       if (!mounted || !source.isCurrent || ModalRoute.of(context)?.isCurrent != true) return;
       state.welcomeRiteProgress = WelcomeRiteProgress(WelcomeRiteStage.ceremony, widget.promises);
       Navigator.pushReplacement(context, calmRoute(
-        CeremonyScreen(name: widget.name, promises: widget.promises),
+        CeremonyScreen(name: widget.name, promises: widget.promises, source: source),
       ));
     } catch (_) {
       if (!mounted) return;
@@ -17046,7 +17060,9 @@ class CeremonyScreen extends StatefulWidget {
   final String name;
   final List<String> promises;
 
-  const CeremonyScreen({super.key, required this.name, required this.promises});
+  final NatterOwnAvatarSource? source;
+
+  const CeremonyScreen({super.key, required this.name, required this.promises, this.source});
 
   @override
   State<CeremonyScreen> createState() => _CeremonyScreenState();
@@ -17123,6 +17139,11 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
     final state = AppStateScope.of(context);
     setState(() => _entering = true);
     try {
+      final source = widget.source;
+      if ((source != null && !source.isCurrent) ||
+          (source == null && state.hasActiveChildSession)) {
+        throw StateError('Child session changed');
+      }
       await state.recordRite(name: widget.name, promises: widget.promises);
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       Navigator.pushAndRemoveUntil(context, calmRoute(const ChatsScreen()), (_) => false);
