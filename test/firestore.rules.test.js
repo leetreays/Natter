@@ -286,7 +286,7 @@ beforeEach(async () => {
   await testEnvironment.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'founder_test_access/approved'), {
-      uids: ["child-a-auth","parent-a","child-b-auth","parent-b","child-c-auth","parent-c","parent-d","unrelated-anonymous-auth","unrelated-auth","child-a-new-auth","attacker-auth","new-child-d-auth","signed-in-auth"],
+      uids: ['child-a-auth', 'parent-a', 'child-b-auth', 'parent-b', 'child-c-auth', 'parent-c', 'parent-d', 'unrelated-anonymous-auth', 'unrelated-auth', 'child-a-new-auth', 'attacker-auth', 'new-child-d-auth', 'signed-in-auth'],
     });
   });
   await seedConversation();
