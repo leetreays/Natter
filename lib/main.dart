@@ -17,6 +17,11 @@ import 'journey/journey_guidance_session.dart';
 import 'friendship_moment_notice.dart';
 import 'navigation/natter_history_router.dart';
 import 'family/family_message_repository.dart';
+import 'avatar/own_avatar_identity.dart';
+import 'avatar/friend_avatar_identity.dart';
+import 'avatar/quiet_freeze_trace.dart';
+import 'avatar/retrying_chat_document.dart';
+import 'avatar/welcome_rite_progress.dart';
 
 Future<User> ensureSignedIn() async {
   final auth = FirebaseAuth.instance;
@@ -620,6 +625,7 @@ class NatterChildTopBar extends StatelessWidget implements PreferredSizeWidget {
   const NatterChildTopBar({
     super.key,
     required this.profileIcon,
+    this.profilePortrait,
     required this.friendCode,
     required this.onProfileTap,
     required this.onFriendCodeTap,
@@ -627,6 +633,7 @@ class NatterChildTopBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   final IconData profileIcon;
+  final Widget? profilePortrait;
   final String friendCode;
   final VoidCallback onProfileTap;
   final VoidCallback onFriendCodeTap;
@@ -684,7 +691,7 @@ class NatterChildTopBar extends StatelessWidget implements PreferredSizeWidget {
                         ),
                       ),
                       alignment: Alignment.center,
-                      child: Icon(
+                      child: profilePortrait ?? Icon(
                         profileIcon,
                         color: NatterChildTheme.textPrimary,
                         size: 22,
@@ -4732,6 +4739,7 @@ class ParentChildProfile {
   final String childId;
   final String name;
   final String avatar;
+  final Object? avatarSelection;
   final String accessCode;
   final String friendCode;
   final bool linkedDevice;
@@ -4740,6 +4748,7 @@ class ParentChildProfile {
     required this.childId,
     required this.name,
     required this.avatar,
+    this.avatarSelection,
     required this.accessCode,
     required this.friendCode,
     required this.linkedDevice,
@@ -4754,6 +4763,7 @@ class ParentChildProfile {
       childId: doc.id,
       name: (data['name'] ?? '').toString(),
       avatar: (data['avatar'] ?? 'owl').toString(),
+      avatarSelection: data['avatarSelection'],
       accessCode: (data['accessCode'] ?? '').toString(),
       friendCode: (data['friendCode'] ?? '').toString(),
       linkedDevice: data['linkedDevice'] == true,
@@ -4792,6 +4802,19 @@ class AppState extends ChangeNotifier {
   String? get activeParentId => _childSession?.parentId;
   String? get activeChildName => _childSession?.childName;
   String? get activeChildAvatar => _childSession?.childAvatar;
+
+  NatterOwnAvatarSource? get ownAvatarSource {
+    final session = _childSession;
+    if (session == null) return null;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid == session.parentId) return null;
+    return NatterOwnAvatarSource(
+      document: childDocRef(),
+      authUid: uid,
+      isCurrentSession: () => _childSession?.parentId == session.parentId &&
+          _childSession?.childId == session.childId,
+    );
+  }
 
   String? activeQuest;
   bool hasCompletedQuest = false;
@@ -5096,14 +5119,15 @@ class AppState extends ChangeNotifier {
     return FirebaseFirestore.instance.collection('conversations');
   }
 
-  Stream<List<ConversationRecord>> conversationsForChildStream({
+  Stream<ChatListLoadState<ConversationRecord>> conversationsForChildStream({
     required String childId,
   }) {
     final parentId = activeParentId;
+    final authUid = FirebaseAuth.instance.currentUser?.uid;
 
-    if (parentId == null || parentId.isEmpty) {
-      return Stream<List<ConversationRecord>>.value(
-        const <ConversationRecord>[],
+    if (parentId == null || parentId.isEmpty || authUid == null) {
+      return Stream<ChatListLoadState<ConversationRecord>>.value(
+        const ChatListLoadState<ConversationRecord>(conversations: []),
       );
     }
 
@@ -5114,13 +5138,16 @@ class AppState extends ChangeNotifier {
         .doc(childId)
         .collection('conversation_refs');
 
-    return Stream<List<ConversationRecord>>.multi((controller) {
+    return Stream<ChatListLoadState<ConversationRecord>>.multi((controller) {
+      QuietFreezeTrace.add('chat source attached');
       final projectionByConversationId = <String, Map<String, dynamic>>{};
 
       final conversationSnapshots =
           <String, DocumentSnapshot<Map<String, dynamic>>>{};
 
       final loadedConversationIds = <String>{};
+      final retryingIds = <String>{};
+      final unavailableIds = <String>{};
 
       final conversationSubscriptions =
           <
@@ -5129,13 +5156,18 @@ class AppState extends ChangeNotifier {
           >{};
 
       bool hasProjectionSnapshot = false;
+      bool cancelled = false;
+      bool hasEmitted = false;
+      bool isCurrent() => !cancelled &&
+          activeParentId == parentId && activeChildId == childId &&
+          FirebaseAuth.instance.currentUser?.uid == authUid;
 
       void emitCombinedState() {
-        if (!hasProjectionSnapshot) return;
+        if (!isCurrent() || !hasProjectionSnapshot) return;
 
         final targetIds = projectionByConversationId.keys.toSet();
 
-        if (!loadedConversationIds.containsAll(targetIds)) {
+        if (!hasEmitted && !loadedConversationIds.containsAll(targetIds)) {
           return;
         }
 
@@ -5158,11 +5190,22 @@ class AppState extends ChangeNotifier {
           }
         }
 
-        controller.add(items);
+        QuietFreezeTrace.add('chat list emitted count=${items.length}');
+        hasEmitted = true;
+        controller.add(ChatListLoadState<ConversationRecord>(
+          conversations: items,
+          checking: retryingIds.isNotEmpty || !loadedConversationIds.containsAll(targetIds),
+          unavailable: unavailableIds.isNotEmpty,
+        ));
       }
 
-      final projectionsSubscription = projectionRef.snapshots().listen(
-        (snapshot) async {
+      final projectionsSubscription = projectionRef.snapshots(includeMetadataChanges: true).listen(
+        (snapshot) {
+          if (!isCurrent()) return;
+          QuietFreezeTrace.add('refs snapshot count=${snapshot.docs.length} cache=${snapshot.metadata.isFromCache} pending=${snapshot.metadata.hasPendingWrites}');
+          // On a fresh account session, do not attach listeners using only
+          // cached membership from the previous authentication state.
+          if (snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites) return;
           hasProjectionSnapshot = true;
 
           final nextProjections = <String, Map<String, dynamic>>{
@@ -5180,11 +5223,13 @@ class AppState extends ChangeNotifier {
             );
 
             if (subscription != null) {
-              await subscription.cancel();
+              unawaited(subscription.cancel());
             }
 
             conversationSnapshots.remove(conversationId);
             loadedConversationIds.remove(conversationId);
+            retryingIds.remove(conversationId);
+            unavailableIds.remove(conversationId);
           }
 
           projectionByConversationId
@@ -5194,14 +5239,36 @@ class AppState extends ChangeNotifier {
           final addedIds = nextIds.difference(currentIds);
 
           for (final conversationId in addedIds) {
-            final subscription = conversationsRef()
-                .doc(conversationId)
-                .snapshots()
-                .listen(
+            final subscription = retryingChatDocumentStream<DocumentSnapshot<Map<String, dynamic>>>(
+              watch: () {
+                QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} conversation listener attached');
+                return conversationsRef().doc(conversationId)
+                    .snapshots(includeMetadataChanges: true);
+              },
+              isConfirmed: (snapshot) => !snapshot.metadata.isFromCache &&
+                  !snapshot.metadata.hasPendingWrites,
+              retryable: (error) => error is FirebaseException &&
+                  const ['permission-denied', 'unavailable', 'deadline-exceeded', 'unauthenticated'].contains(error.code),
+              isCurrent: () => isCurrent() && projectionByConversationId.containsKey(conversationId),
+              onRetryDecision: (willRetry) {
+                if (willRetry) {
+                  retryingIds.add(conversationId);
+                  unavailableIds.remove(conversationId);
+                } else {
+                  retryingIds.remove(conversationId);
+                  unavailableIds.add(conversationId);
+                }
+              },
+            ).listen(
                   (conversationSnapshot) {
-                    if (!projectionByConversationId.containsKey(
+                    final label = QuietFreezeTrace.conversation(conversationId);
+                    final data = conversationSnapshot.data();
+                    final blocked = data?['blockedByChildIds'];
+                    QuietFreezeTrace.add('$label conversation exists=${conversationSnapshot.exists} active=${data?['status'] == 'active'} blocked=${blocked is List && blocked.isNotEmpty} cache=${conversationSnapshot.metadata.isFromCache} pending=${conversationSnapshot.metadata.hasPendingWrites}');
+                    if (!isCurrent() || !projectionByConversationId.containsKey(
                       conversationId,
-                    )) {
+                    ) || conversationSnapshot.metadata.isFromCache ||
+                        conversationSnapshot.metadata.hasPendingWrites) {
                       return;
                     }
 
@@ -5209,11 +5276,20 @@ class AppState extends ChangeNotifier {
                         conversationSnapshot;
 
                     loadedConversationIds.add(conversationId);
+                    retryingIds.remove(conversationId);
+                    unavailableIds.remove(conversationId);
 
                     emitCombinedState();
                   },
                   onError: (Object error, StackTrace stackTrace) {
-                    controller.addError(error, stackTrace);
+                    if (!isCurrent() || !projectionByConversationId.containsKey(conversationId)) return;
+                    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} conversation error=${QuietFreezeTrace.errorCode(error)} isolated');
+                    // Fail closed for this document, not for every friendship.
+                    // The bounded retry can restore it only after a fresh
+                    // server-confirmed snapshot under the current account.
+                    conversationSnapshots.remove(conversationId);
+                    loadedConversationIds.add(conversationId);
+                    emitCombinedState();
                   },
                 );
 
@@ -5223,11 +5299,27 @@ class AppState extends ChangeNotifier {
           emitCombinedState();
         },
         onError: (Object error, StackTrace stackTrace) {
+          if (!isCurrent()) return;
+          QuietFreezeTrace.add('refs error=${QuietFreezeTrace.errorCode(error)}');
+          // Membership itself is not confirmed. Unlike an individual chat
+          // error, this must invalidate the whole list.
+          hasProjectionSnapshot = false;
+          projectionByConversationId.clear();
+          conversationSnapshots.clear();
+          loadedConversationIds.clear();
+          retryingIds.clear();
+          unavailableIds.clear();
+          for (final subscription in conversationSubscriptions.values) {
+            unawaited(subscription.cancel());
+          }
+          conversationSubscriptions.clear();
           controller.addError(error, stackTrace);
         },
       );
 
       controller.onCancel = () async {
+        cancelled = true;
+        QuietFreezeTrace.add('chat source cancelled');
         await projectionsSubscription.cancel();
 
         for (final subscription in conversationSubscriptions.values) {
@@ -6705,6 +6797,7 @@ class AppState extends ChangeNotifier {
   }) async {
     if (!hasActiveChildSession) return;
 
+    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} block requested');
     await friendshipsRef().doc(friendshipId).set({
       'blockedByChildIds': FieldValue.arrayUnion([activeChildId]),
       'blockedAtByChildId.$activeChildId': FieldValue.serverTimestamp(),
@@ -6713,6 +6806,7 @@ class AppState extends ChangeNotifier {
     await conversationsRef().doc(conversationId).set({
       'blockedByChildIds': FieldValue.arrayUnion([activeChildId]),
     }, SetOptions(merge: true));
+    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} block saved');
   }
 
   Future<void> unblockFriendship({
@@ -6721,6 +6815,7 @@ class AppState extends ChangeNotifier {
   }) async {
     if (!hasActiveChildSession) return;
 
+    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} unblock requested');
     await friendshipsRef().doc(friendshipId).set({
       'blockedByChildIds': FieldValue.arrayRemove([activeChildId]),
       'blockedAtByChildId.$activeChildId': FieldValue.delete(),
@@ -6729,6 +6824,7 @@ class AppState extends ChangeNotifier {
     await conversationsRef().doc(conversationId).set({
       'blockedByChildIds': FieldValue.arrayRemove([activeChildId]),
     }, SetOptions(merge: true));
+    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} unblock saved');
   }
 
   Future<void> revealFlaggedConversationMessage({
@@ -6843,6 +6939,7 @@ class AppState extends ChangeNotifier {
     hasSeenAddFriendPrompt = false;
     hasSeenAddFriendSuccess = false;
     hasCompletedChildRite = false;
+    welcomeRiteProgress = const WelcomeRiteProgress(WelcomeRiteStage.legacy);
     onboardingStep = 0;
   }
 
@@ -6872,6 +6969,8 @@ class AppState extends ChangeNotifier {
     await prefs.setString('child_friend_code', childFriendCode);
 
     _childSession = session;
+    welcomeRiteProgress = const WelcomeRiteProgress(WelcomeRiteStage.legacy);
+    QuietFreezeTrace.add('child session linked');
     activeChildFriendCode = childFriendCode;
 
     notifyListeners();
@@ -6885,7 +6984,8 @@ class AppState extends ChangeNotifier {
 
     await hydrateChildOnboardingState();
 
-    await loadQuietHoursForActiveChild();
+    welcomeRiteProgress = const WelcomeRiteProgress(WelcomeRiteStage.legacy);
+    await loadQuietHoursForActiveChild(hydrateWelcome: true);
 
     notifyListeners();
   }
@@ -6912,6 +7012,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> unlinkActiveChildDevice() async {
+    QuietFreezeTrace.add('device unlink requested');
     if (!hasActiveChildSession) {
       throw Exception('No active child session found.');
     }
@@ -6928,19 +7029,17 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> hydrateChildRiteStateFromFirestore() async {
-    if (activeParentId == null || activeChildId == null) return;
-
-    final doc = await FirebaseFirestore.instance
-        .collection('parents')
-        .doc(activeParentId)
-        .collection('children')
-        .doc(activeChildId)
-        .get();
-
-    final data = doc.data() ?? {};
-
-    hasCompletedChildRite = data['hasCompletedChildRite'] == true;
-
+    final source = ownAvatarSource;
+    if (source == null) throw StateError('Child session not linked');
+    final doc = await source.document.get(const GetOptions(source: Source.server));
+    if (!source.owns(doc.data())) throw StateError('Child session not linked');
+    var progress = WelcomeRiteProgress.fromProfile(doc.data()!);
+    if (progress.stage == WelcomeRiteStage.legacy) {
+      progress = await source.beginWelcomeRite();
+    }
+    if (!source.isCurrent) throw StateError('Child session changed');
+    welcomeRiteProgress = progress;
+    hasCompletedChildRite = progress.stage == WelcomeRiteStage.complete;
     await saveChildOnboardingState();
   }
 
@@ -7094,6 +7193,7 @@ class AppState extends ChangeNotifier {
   bool hasSeenAddFriendPrompt = false;
   bool hasSeenAddFriendSuccess = false;
   bool hasCompletedChildRite = false;
+  WelcomeRiteProgress welcomeRiteProgress = const WelcomeRiteProgress(WelcomeRiteStage.legacy);
 
   bool hasSeenParentOnboarding = false;
 
@@ -7390,6 +7490,27 @@ class AppState extends ChangeNotifier {
     required String name,
     required List<String> promises,
   }) async {
+    if (!validWelcomePromises(promises)) throw StateError('Invalid promises');
+    final source = ownAvatarSource;
+    if (hasActiveChildSession) {
+      if (source == null) throw StateError('Child session not linked');
+      final newlyCompleted = await source.completeWelcomeRite(name, promises);
+      if (!source.isCurrent) throw StateError('Child session changed');
+      welcomeRiteProgress = const WelcomeRiteProgress(WelcomeRiteStage.complete);
+      if (!newlyCompleted) {
+        hasCompletedChildRite = true;
+        return;
+      }
+    } else {
+      // Preserve the historical unlinked Rite route.
+      final user = await ensureSignedIn();
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'uid': user.uid,
+        'name': name,
+        'promises': promises,
+        'createdAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
     lastName = name;
     lastPromises = List<String>.from(promises);
     lastBadge = badgeForPromises(promises.toSet());
@@ -7412,31 +7533,13 @@ class AppState extends ChangeNotifier {
     hasSeenAddFriendSuccess = false;
     onboardingStep = 0;
 
-    final user = await ensureSignedIn();
-
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-      'uid': user.uid,
-      'name': name,
-      'promises': promises,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-
-    await saveChildOnboardingState();
-
-    if (activeParentId != null && activeChildId != null) {
-      await FirebaseFirestore.instance
-          .collection('parents')
-          .doc(activeParentId)
-          .collection('children')
-          .doc(activeChildId)
-          .set({
-            'hasCompletedChildRite': true,
-            'riteCompletedAt': FieldValue.serverTimestamp(),
-            'promises': promises,
-          }, SetOptions(merge: true));
+    // The server completion is authoritative. A local preference failure
+    // must not undo a successfully completed welcome.
+    try {
+      await saveChildOnboardingState();
+    } catch (_) {
+      // The next authorised profile read restores the completed state.
     }
-
-    await saveChildOnboardingState();
 
     notifyListeners();
   }
@@ -7454,11 +7557,31 @@ class AppState extends ChangeNotifier {
         .doc(session.childId);
   }
 
-  Future<void> loadQuietHoursForActiveChild() async {
+  Future<void> loadQuietHoursForActiveChild({bool hydrateWelcome = false}) async {
     if (!hasActiveChildSession) return;
 
+    final source = ownAvatarSource;
     final snap = await childDocRef().get();
     final data = snap.data() ?? {};
+    if (hydrateWelcome && source != null && source.owns(snap.data())) {
+      var progress = WelcomeRiteProgress.fromProfile(data);
+      // Only pending welcome flows need another confirmation if the first
+      // profile read came from cache. Established startup is unchanged.
+      if (progress.pending && snap.metadata.isFromCache) {
+        try {
+          final fresh = await source.document.get(const GetOptions(source: Source.server));
+          if (!source.owns(fresh.data())) throw StateError('Child session not linked');
+          progress = WelcomeRiteProgress.fromProfile(fresh.data()!);
+        } on FirebaseException catch (error) {
+          if (!const ['unavailable', 'deadline-exceeded'].contains(error.code)) rethrow;
+          // An offline pending flow can be resumed visually, but no stage
+          // can advance until the owned server transaction succeeds.
+        }
+      }
+      if (!source.isCurrent) throw StateError('Child session changed');
+      welcomeRiteProgress = progress;
+      hasCompletedChildRite = progress.stage == WelcomeRiteStage.complete;
+    }
 
     quietHoursEnabled = data['quietHoursEnabled'] == true;
 
@@ -8954,19 +9077,12 @@ class _ChildJourneyCodeScreenState extends State<ChildJourneyCodeScreen> {
       await state.hydrateChildRiteStateFromFirestore();
       await state.loadQuietHoursForActiveChild();
 
-      if (!state.hasCompletedChildRite) {
-        Navigator.pushAndRemoveUntil(
-          context,
-          calmRoute(PromiseScreen(name: state.effectiveChildName)),
-          (_) => false,
-        );
-      } else {
-        Navigator.pushAndRemoveUntil(
-          context,
-          calmRoute(const ChatsScreen()),
-          (_) => false,
-        );
-      }
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        calmRoute(childWelcomeDestination(state)),
+        (_) => false,
+      );
     } catch (e) {
       if (!mounted) return;
 
@@ -10040,7 +10156,7 @@ class _StartupRouterScreenState extends State<StartupRouterScreen> {
         return;
       }
 
-      Navigator.pushReplacement(context, calmRoute(const ChatsScreen()));
+      Navigator.pushReplacement(context, calmRoute(childWelcomeDestination(state, remembered: true)));
       return;
     }
 
@@ -11123,10 +11239,15 @@ class ParentHomeScreen extends StatelessWidget {
                         ),
                       ),
                       alignment: Alignment.center,
-                      child: Icon(
-                        _avatarIcon(child.avatar),
-                        color: Colors.white,
-                        size: 25,
+                      child: NatterSavedAvatarPortrait(
+                        key: ValueKey('family-avatar-${child.childId}'),
+                        selectionData: child.avatarSelection,
+                        size: 48,
+                        fallback: Icon(
+                          _avatarIcon(child.avatar),
+                          color: Colors.white,
+                          size: 25,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -14809,19 +14930,12 @@ class _ChildAccessCodeScreenState extends State<ChildAccessCodeScreen> {
       await state.hydrateChildRiteStateFromFirestore();
       await state.loadQuietHoursForActiveChild();
 
-      if (!state.hasCompletedChildRite) {
-        Navigator.pushAndRemoveUntil(
-          context,
-          calmRoute(PromiseScreen(name: state.effectiveChildName)),
-          (_) => false,
-        );
-      } else {
-        Navigator.pushAndRemoveUntil(
-          context,
-          calmRoute(const ChatsScreen()),
-          (_) => false,
-        );
-      }
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        calmRoute(childWelcomeDestination(state)),
+        (_) => false,
+      );
     } catch (e) {
       if (!mounted) return;
 
@@ -15227,7 +15341,7 @@ class HomeScreen extends StatelessWidget {
                       Navigator.push(
                         context,
                         calmRoute(
-                          PromiseScreen(name: state.effectiveChildName),
+                          childWelcomeDestination(state),
                         ),
                       );
                     },
@@ -15293,7 +15407,10 @@ class _RiteScreenState extends State<RiteScreen> {
     await Future.delayed(const Duration(milliseconds: 450));
     if (!mounted) return;
 
-    Navigator.pushReplacement(context, calmRoute(PromiseScreen(name: name)));
+    final state = AppStateScope.of(context);
+    Navigator.pushReplacement(context, calmRoute(state.hasActiveChildSession
+        ? childWelcomeDestination(state)
+        : PromiseScreen(name: name)));
   }
 
   @override
@@ -15356,26 +15473,62 @@ class _RiteScreenState extends State<RiteScreen> {
   }
 }
 
+// The stored marker is used only for this new welcome flow. An established
+// remembered account with no marker keeps the previous Chats startup route.
+Widget childWelcomeDestination(AppState state, {bool remembered = false}) {
+  final progress = state.welcomeRiteProgress;
+  final source = state.ownAvatarSource;
+  switch (progress.stage) {
+    case WelcomeRiteStage.complete:
+      return const ChatsScreen();
+    case WelcomeRiteStage.character:
+      return WelcomeCharacterScreen(name: state.effectiveChildName, promises: progress.promises, source: source);
+    case WelcomeRiteStage.ceremony:
+      return CeremonyScreen(name: state.effectiveChildName, promises: progress.promises, source: source);
+    case WelcomeRiteStage.promises:
+      return PromiseScreen(name: state.effectiveChildName, source: source);
+    case WelcomeRiteStage.legacy:
+      return remembered || state.hasCompletedChildRite
+          ? const ChatsScreen()
+          : PromiseScreen(name: state.effectiveChildName, source: source);
+  }
+}
+
+bool welcomeRouteIsCurrent(BuildContext context, NatterOwnAvatarSource? source) {
+  final state = AppStateScope.of(context);
+  return source == null ? !state.hasActiveChildSession : source.isCurrent;
+}
+
+Widget unavailableWelcomeRoute(BuildContext context) => BrandScaffold(
+  background: const NatterChildBackground(),
+  child: Center(
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Text('Your welcome is unavailable right now.', style: TextStyle(color: Colors.white)),
+      TextButton(
+        onPressed: () => Navigator.pushAndRemoveUntil(
+          context, calmRoute(const StartupRouterScreen()), (_) => false),
+        child: const Text('Reopen Natter', style: TextStyle(color: NatterChildTheme.connect)),
+      ),
+    ]),
+  ),
+);
+
 class PromiseScreen extends StatefulWidget {
   final String name;
 
-  const PromiseScreen({super.key, required this.name});
+  final NatterOwnAvatarSource? source;
+
+  const PromiseScreen({super.key, required this.name, this.source});
 
   @override
   State<PromiseScreen> createState() => _PromiseScreenState();
 }
 
 class _PromiseScreenState extends State<PromiseScreen> {
-  final options = const [
-    'Be kind',
-    'No secrets from adults',
-    'If it feels weird, stop',
-    'Ask before adding friends',
-    'Keep it text-only',
-    'Take breaks',
-  ];
+  final options = welcomePromiseOptions;
 
   final Set<String> selected = {};
+  bool _sealing = false;
 
   bool justCompletedPromiseSet = false;
 
@@ -15420,6 +15573,7 @@ class _PromiseScreenState extends State<PromiseScreen> {
   }
 
   void _togglePromise(String promise) {
+    if (_sealing) return;
     final isOn = selected.contains(promise);
 
     if (!isOn && selected.length >= 3) {
@@ -15451,19 +15605,31 @@ class _PromiseScreenState extends State<PromiseScreen> {
   }
 
   Future<void> _seal() async {
+    if (_sealing || selected.length != 3) return;
     final promises = selected.toList();
-
+    final state = AppStateScope.of(context);
+    setState(() => _sealing = true);
     try {
-      await AppStateScope.of(
-        context,
-      ).recordRite(name: widget.name, promises: promises);
-
-      if (!mounted) return;
-
-      Navigator.push(
-        context,
-        calmRoute(CeremonyScreen(name: widget.name, promises: promises)),
-      );
+      final source = widget.source;
+      if (source != null && !source.isCurrent) throw StateError('Child session changed');
+      if (state.hasActiveChildSession) {
+        if (source == null) throw StateError('Child session not linked');
+        final progress = await source.beginWelcomeRite();
+        if (!source.isCurrent) throw StateError('Child session changed');
+        if (progress.stage != WelcomeRiteStage.promises) {
+          state.welcomeRiteProgress = progress;
+          if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+          Navigator.pushReplacement(context, calmRoute(childWelcomeDestination(state)));
+          return;
+        }
+        await source.sealWelcomePromises(promises);
+        if (!source.isCurrent) throw StateError('Child session changed');
+        state.welcomeRiteProgress = WelcomeRiteProgress(WelcomeRiteStage.character, promises);
+      }
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      Navigator.pushReplacement(context, calmRoute(source == null
+          ? CeremonyScreen(name: widget.name, promises: promises)
+          : WelcomeCharacterScreen(name: widget.name, promises: promises, source: source)));
     } catch (e) {
       if (!mounted) return;
 
@@ -15500,12 +15666,15 @@ class _PromiseScreenState extends State<PromiseScreen> {
             ),
           ),
         );
+    } finally {
+      if (mounted) setState(() => _sealing = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final canContinue = selected.length == 3;
+    if (!welcomeRouteIsCurrent(context, widget.source)) return unavailableWelcomeRoute(context);
+    final canContinue = selected.length == 3 && !_sealing;
     final remaining = 3 - selected.length;
 
     return BrandScaffold(
@@ -16812,11 +16981,113 @@ class _JourneyScreenState extends State<JourneyScreen> {
   }
 }
 
+/// A separate, optional invitation; the approved five-screen creator itself
+/// is reused unchanged. Closing it returns here rather than skipping silently.
+class WelcomeCharacterScreen extends StatefulWidget {
+  const WelcomeCharacterScreen({super.key, required this.name, required this.promises, required this.source});
+  final String name;
+  final List<String> promises;
+  final NatterOwnAvatarSource? source;
+
+  @override
+  State<WelcomeCharacterScreen> createState() => _WelcomeCharacterScreenState();
+}
+
+class _WelcomeCharacterScreenState extends State<WelcomeCharacterScreen> {
+  bool _busy = false;
+
+  Future<void> _continue({required bool create}) async {
+    if (_busy) return;
+    final state = AppStateScope.of(context);
+    final source = widget.source;
+    if (source == null || !source.isCurrent) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Your welcome is unavailable. Please reopen Natter.'),
+      ));
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      if (create) {
+        var saved = false;
+        await Navigator.push<void>(context, calmRoute<void>(
+          NatterOwnAvatarEditor(source: source, welcomeCharacter: true,
+            onSaved: () => saved = true),
+        ));
+        if (!saved) return;
+      } else {
+        await source.skipWelcomeCharacter();
+      }
+      if (!mounted || !source.isCurrent || ModalRoute.of(context)?.isCurrent != true) return;
+      state.welcomeRiteProgress = WelcomeRiteProgress(WelcomeRiteStage.ceremony, widget.promises);
+      Navigator.pushReplacement(context, calmRoute(
+        CeremonyScreen(name: widget.name, promises: widget.promises, source: source),
+      ));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('We couldn’t save your choice just yet. Please try again.'),
+      ));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.source == null || !welcomeRouteIsCurrent(context, widget.source)) {
+      return unavailableWelcomeRoute(context);
+    }
+    return BrandScaffold(
+    background: const NatterChildBackground(),
+    child: Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Image.asset(NatterBrand.logoPath, height: 62),
+              const SizedBox(height: 28),
+              Text('Make Natter your own', textAlign: TextAlign.center,
+                style: NatterChildTheme.screenTitle),
+              const SizedBox(height: 12),
+              Text('Choose a character to represent you in your friendships. You can change your look whenever you like.',
+                textAlign: TextAlign.center, style: NatterChildTheme.screenSubtitle),
+              const SizedBox(height: 32),
+              SizedBox(height: 54, child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: NatterChildTheme.grow,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: _busy ? null : () => _continue(create: true),
+                child: const Text('Create my character'),
+              )),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: _busy ? null : () => _continue(create: false),
+                child: const Text('Maybe later', style: TextStyle(color: NatterChildTheme.connect)),
+              ),
+              Text('You can choose a character later, too.',
+                textAlign: TextAlign.center, style: NatterChildTheme.caption),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  }
+}
+
 class CeremonyScreen extends StatefulWidget {
   final String name;
   final List<String> promises;
 
-  const CeremonyScreen({super.key, required this.name, required this.promises});
+  final NatterOwnAvatarSource? source;
+
+  const CeremonyScreen({super.key, required this.name, required this.promises, this.source});
 
   @override
   State<CeremonyScreen> createState() => _CeremonyScreenState();
@@ -16826,6 +17097,7 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
   bool _showSeal = false;
   bool _showContent = false;
   bool _showEnter = false;
+  bool _entering = false;
 
   @override
   void initState() {
@@ -16887,12 +17159,32 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
     }
   }
 
-  void _enterNatter() {
-    Navigator.pushReplacement(context, calmRoute(const ChatsScreen()));
+  Future<void> _enterNatter() async {
+    if (_entering || !_showEnter) return;
+    final state = AppStateScope.of(context);
+    setState(() => _entering = true);
+    try {
+      final source = widget.source;
+      if ((source != null && !source.isCurrent) ||
+          (source == null && state.hasActiveChildSession)) {
+        throw StateError('Child session changed');
+      }
+      await state.recordRite(name: widget.name, promises: widget.promises);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      Navigator.pushAndRemoveUntil(context, calmRoute(const ChatsScreen()), (_) => false);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('We couldn’t finish your welcome just yet. Please try again.'),
+      ));
+    } finally {
+      if (mounted) setState(() => _entering = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!welcomeRouteIsCurrent(context, widget.source)) return unavailableWelcomeRoute(context);
     final badge = badgeForPromises(widget.promises.toSet());
 
     return BrandScaffold(
@@ -16906,49 +17198,11 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
               NatterChildTheme.screenHorizontalPadding,
               0,
             ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: NatterChildTheme.iconButtonSize,
-                  height: NatterChildTheme.iconButtonSize,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: () => Navigator.maybePop(context),
-                      borderRadius: BorderRadius.circular(
-                        NatterChildTheme.radiusPill,
-                      ),
-                      splashColor: NatterChildTheme.connect.withValues(
-                        alpha: 0.14,
-                      ),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.045),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.10),
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.close_rounded,
-                          color: NatterChildTheme.textPrimary,
-                          size: 20,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Center(
-                    child: Image.asset(NatterBrand.logoPath, height: 42),
-                  ),
-                ),
-                const SizedBox(
-                  width: NatterChildTheme.iconButtonSize,
-                  height: NatterChildTheme.iconButtonSize,
-                ),
-              ],
+            child: SizedBox(
+              height: NatterChildTheme.iconButtonSize,
+              child: Center(
+                child: Image.asset(NatterBrand.logoPath, height: 42),
+              ),
             ),
           ),
 
@@ -16972,7 +17226,10 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
                     curve: Curves.easeOutBack,
                     child: Column(
                       children: [
-                        _NatterPromiseSeal(badge: badge),
+                        _NatterPromiseSeal(
+                          badge: badge,
+                          source: widget.source,
+                        ),
                         const SizedBox(height: NatterChildTheme.spaceLg),
                         Text(
                           badge.title.toUpperCase(),
@@ -17122,7 +17379,10 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
 
                     const SizedBox(height: NatterChildTheme.spaceMd),
 
-                    _NatterEnterButton(onPressed: _enterNatter),
+                    if (_entering)
+                      const Center(child: CircularProgressIndicator())
+                    else
+                      _NatterEnterButton(onPressed: _enterNatter),
                   ],
                 ),
               ),
@@ -17135,12 +17395,14 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
 }
 
 class _NatterPromiseSeal extends StatelessWidget {
-  const _NatterPromiseSeal({required this.badge});
+  const _NatterPromiseSeal({required this.badge, this.source});
 
   final NatterBadge badge;
+  final NatterOwnAvatarSource? source;
 
   @override
   Widget build(BuildContext context) {
+    final avatarSource = source;
     return DecoratedBox(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
@@ -17205,7 +17467,16 @@ class _NatterPromiseSeal extends StatelessWidget {
                   ],
                 ),
                 alignment: Alignment.center,
-                child: const _NatterShieldMark(size: 64),
+                child: avatarSource == null
+                    ? const _NatterShieldMark(size: 64)
+                    : NatterOwnAvatarPortrait(
+                        key: ValueKey(
+                          avatarSource.document.path + avatarSource.authUid,
+                        ),
+                        source: avatarSource,
+                        size: 106,
+                        fallback: const _NatterShieldMark(size: 64),
+                      ),
               ),
             ),
           ),
@@ -18257,8 +18528,8 @@ class _AvatarBuilderScreenState extends State<AvatarBuilderScreen> {
   }
 }
 
-/// A child-owned identity space. Avatar customisation remains future work;
-/// do not reintroduce legacy levels, points, badges or the old builder here.
+/// A child-owned identity space with optional character creation.
+/// Do not reintroduce legacy levels, points, badges or the old builder here.
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
@@ -18352,6 +18623,7 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final name = state.effectiveChildName;
+    final ownAvatar = state.ownAvatarSource;
     final friendCode = (state.activeChildFriendCode ?? '').trim();
 
     return BrandScaffold(
@@ -18443,13 +18715,14 @@ class ProfileScreen extends StatelessWidget {
                             ),
                           ],
                         ),
-                        child: Text(
-                          _initialFor(name),
-                          style: NatterChildTheme.screenTitle.copyWith(
-                            fontSize: 52,
-                            color: NatterChildTheme.textPrimary,
-                          ),
-                        ),
+                        child: ownAvatar == null
+                            ? Text(_initialFor(name), style: NatterChildTheme.screenTitle.copyWith(fontSize: 52))
+                            : NatterOwnAvatarPortrait(
+                                key: ValueKey(ownAvatar.document.path + ownAvatar.authUid),
+                                source: ownAvatar,
+                                size: 106,
+                                fallback: Text(_initialFor(name), style: NatterChildTheme.screenTitle.copyWith(fontSize: 52)),
+                              ),
                       ),
                       const SizedBox(height: NatterChildTheme.spaceXl),
                       Text(
@@ -18465,6 +18738,17 @@ class ProfileScreen extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: NatterChildTheme.screenSubtitle,
                       ),
+                      if (ownAvatar != null) ...[
+                        const SizedBox(height: NatterChildTheme.spaceXl),
+                        NatterChildPrimaryButton(
+                          label: 'My character',
+                          icon: Icons.auto_awesome_rounded,
+                          onPressed: () => Navigator.push<void>(
+                            context,
+                            calmRoute<void>(NatterOwnAvatarEditor(source: ownAvatar)),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -19555,9 +19839,10 @@ class _ChirpNudgeState extends State<ChirpNudge> {
 
 class _ChatsHeaderWithChirp extends StatefulWidget {
   final AppState state;
-  final Stream<List<ConversationRecord>>? conversationsStream;
+  final Stream<ChatListLoadState<ConversationRecord>>? conversationsStream;
 
   const _ChatsHeaderWithChirp({
+    super.key,
     required this.state,
     required this.conversationsStream,
   });
@@ -19631,10 +19916,12 @@ class _ChatsHeaderWithChirpState extends State<_ChatsHeaderWithChirp> {
       return _header(message: null);
     }
 
-    return StreamBuilder<List<ConversationRecord>>(
+    return StreamBuilder<ChatListLoadState<ConversationRecord>>(
       stream: widget.conversationsStream,
       builder: (context, snapshot) {
-        final conversations = snapshot.data ?? const <ConversationRecord>[];
+        final conversations = snapshot.hasError
+            ? const <ConversationRecord>[]
+            : snapshot.data?.conversations ?? const <ConversationRecord>[];
 
         if (conversations.isEmpty) {
           if (_chirpExpanded) {
@@ -19690,11 +19977,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
   AppState? _streamOwner;
   String? _streamParentId;
   String? _streamChildId;
+  String? _streamAuthUid;
 
   Stream<List<ChildContactRequest>>? _outgoingRequestsStream;
   Stream<List<ChildContactRequest>>? _incomingRequestsStream;
-  Stream<List<ConversationRecord>>? _conversationsStream;
-  StreamSubscription<List<ConversationRecord>>? _conversationSourceSubscription;
+  Stream<ChatListLoadState<ConversationRecord>>? _conversationsStream;
+  StreamSubscription<ChatListLoadState<ConversationRecord>>? _conversationSourceSubscription;
 
   @override
   void dispose() {
@@ -19709,12 +19997,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final state = AppStateScope.of(context);
     final parentId = state.activeParentId;
     final childId = state.activeChildId;
+    final authUid = FirebaseAuth.instance.currentUser?.uid;
 
     // Flutter's StreamBuilder needs stable stream identities across rebuilds.
     // Only recreate listeners when the AppState or active child changes.
     if (identical(state, _streamOwner) &&
         parentId == _streamParentId &&
-        childId == _streamChildId) {
+        childId == _streamChildId && authUid == _streamAuthUid) {
       return;
     }
 
@@ -19725,8 +20014,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _streamOwner = state;
     _streamParentId = parentId;
     _streamChildId = childId;
+    _streamAuthUid = authUid;
 
-    if (parentId == null || childId == null) {
+    if (parentId == null || childId == null || authUid == null) {
       _outgoingRequestsStream = null;
       _incomingRequestsStream = null;
       _conversationsStream = null;
@@ -21308,6 +21598,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
+    final ownAvatar = state.ownAvatarSource;
     final schoolFriends = state.sameSchoolFriends;
     final yearFriends = state.sameYearFriends;
     final realApprovedContacts = state.approvedContacts.where((f) {
@@ -21331,6 +21622,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
       background: const NatterChildBackground(),
       appBar: NatterChildTopBar(
         profileIcon: _avatarIcon(state.effectiveChildAvatar),
+        profilePortrait: ownAvatar == null ? null : NatterOwnAvatarPortrait(
+          key: ValueKey(ownAvatar.document.path + ownAvatar.authUid),
+          source: ownAvatar,
+          size: 34,
+          fallback: Icon(_avatarIcon(state.effectiveChildAvatar), color: NatterChildTheme.textPrimary, size: 22),
+        ),
         friendCode: state.activeChildFriendCode ?? '',
         onProfileTap: () =>
             Navigator.push(context, calmRoute(const ProfileScreen())),
@@ -21362,11 +21659,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     padding: const EdgeInsets.fromLTRB(14, 14, 14, 90),
                     children: [
                       _ChatsHeaderWithChirp(
+                        key: ValueKey((_streamParentId, _streamChildId, _streamAuthUid)),
                         state: state,
                         conversationsStream: _conversationsStream,
                       ),
                       const SizedBox(height: 12),
                       _homeConnectionCard(context, state),
+                      if (quietFreezeDiagnostics)
+                        TextButton(
+                          onPressed: () => QuietFreezeTrace.show(context),
+                          child: const Text('Quiet Freeze diagnostics — copy report'),
+                        ),
                       const SizedBox(height: 12),
                       if (!isNewChild)
                         BrandCard(
@@ -21444,23 +21747,24 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               final hasPending =
                                   outgoing.isNotEmpty || incoming.isNotEmpty;
 
-                              return StreamBuilder<List<ConversationRecord>>(
+                              return StreamBuilder<ChatListLoadState<ConversationRecord>>(
+                                key: ValueKey((_streamParentId, _streamChildId, _streamAuthUid)),
                                 stream: _conversationsStream,
                                 builder: (context, conversationSnapshot) {
                                   if (conversationSnapshot.hasError) {
                                     return _smallErrorCard(
-                                      'Could not load conversations: ${conversationSnapshot.error}',
+                                      'Your chats are unavailable right now. Please try again in a moment.',
                                     );
                                   }
 
                                   if (conversationSnapshot.connectionState ==
                                           ConnectionState.waiting &&
                                       !conversationSnapshot.hasData) {
-                                    return const SizedBox.shrink();
+                                    return _smallErrorCard('Getting your chats ready…');
                                   }
 
-                                  final conversations =
-                                      conversationSnapshot.data ?? [];
+                                  final loadState = conversationSnapshot.data;
+                                  final conversations = loadState?.conversations ?? const <ConversationRecord>[];
                                   final sortedConversations =
                                       List<ConversationRecord>.from(
                                         conversations,
@@ -21475,12 +21779,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                         return a.id.compareTo(b.id);
                                       });
 
-                                  if (conversations.isEmpty && !hasPending) {
+                                  if (loadState?.isConfirmedEmpty == true && !hasPending) {
                                     return _buildEmptyState(context);
                                   }
 
                                   return Column(
                                     children: [
+                                      if (loadState == null || loadState.checking)
+                                        _smallErrorCard('Getting your chats ready…'),
+                                      if (loadState?.unavailable == true)
+                                        _smallErrorCard('Some chats are unavailable right now. Please try again in a moment.'),
                                       ...sortedConversations.map((
                                         conversation,
                                       ) {
@@ -21540,7 +21848,38 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                               repairMomentum: repairMomentum,
                                             );
 
+                                        final viewerId = state.activeChildId;
+                                        final participants = conversation.participantChildIds;
+                                        final canShowAvatar = ownAvatar != null &&
+                                            viewerId != null &&
+                                            conversation.status == 'active' &&
+                                            participants.length == 2 &&
+                                            participants[0] != participants[1] &&
+                                            participants.contains(viewerId);
+                                        if (quietFreezeDiagnostics) {
+                                          QuietFreezeTrace.tile(conversation.id, eligible: canShowAvatar, paused: conversation.blockedByChildIds.isNotEmpty);
+                                        }
+                                        final otherId = canShowAvatar
+                                            ? participants.firstWhere((id) => id != viewerId)
+                                            : null;
                                         return NatterChildChatTile(
+                                          key: ValueKey(conversation.id),
+                                          avatar: otherId == null ? null : NatterFriendAvatarPortrait(
+                                            key: ValueKey((conversation.id, ownAvatar!.authUid, viewerId, otherId)),
+                                            conversationId: conversation.id,
+                                            viewer: ownAvatar!,
+                                            viewerChildId: viewerId!,
+                                            friendChildId: otherId,
+                                            sharingPaused: conversation.blockedByChildIds.isNotEmpty,
+                                            fallback: Center(child: Text(
+                                              otherChildName.trim().isEmpty ? '?' : otherChildName.trim()[0].toUpperCase(),
+                                              style: const TextStyle(
+                                                color: NatterChildTheme.textPrimary,
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            )),
+                                          ),
                                           hasFriendshipMoment: conversation
                                                   .friendshipMoment
                                                   ?.isPendingFor(state.activeChildId) ??

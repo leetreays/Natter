@@ -3,7 +3,6 @@
 // Run against the Firestore emulator, never a production project.
 // npm install --no-save @firebase/rules-unit-testing firebase
 // FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test test/journey-send-route.rules.test.js
-const assert = require('node:assert/strict');
 const {test, after} = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -67,7 +66,7 @@ async function writeAs(uid, payload) {
   const testEnv = await ready;
   const db = testEnv.authenticatedContext(uid).firestore();
   return setDoc(doc(db, 'conversations/child-a_child-b/messages',
-    `journey-rule-${++counter}`), payload);
+      `journey-rule-${++counter}`), payload);
 }
 test('legacy message without route is allowed', async () => {
   await assertSucceeds(writeAs('auth-a', message()));
@@ -101,7 +100,7 @@ test('unlinked and unauthenticated actors cannot create messages', async () => {
   const testEnv = await ready;
   const db = testEnv.unauthenticatedContext().firestore();
   await assertFails(setDoc(doc(db, 'conversations/child-a_child-b/messages',
-    `journey-rule-${++counter}`), message()));
+      `journey-rule-${++counter}`), message()));
 });
 test('a linked child cannot impersonate the other sender', async () => {
   await assertFails(writeAs('auth-a', message({

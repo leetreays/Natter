@@ -3,7 +3,6 @@
 // Run only against the local Firestore emulator, never production.
 // Example:
 // FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test test/family-messages.rules.test.js
-const assert = require('node:assert/strict');
 const {test, after} = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -65,7 +64,7 @@ async function createAs(uid, payload, childId = 'child-a',
     parentId = 'parent-a') {
   const db = (await ready).authenticatedContext(uid).firestore();
   return setDoc(doc(db, pathFor(childId, parentId), `message-${++seq}`),
-    payload);
+      payload);
 }
 async function readAs(uid, childId = 'child-a', parentId = 'parent-a') {
   const db = (await ready).authenticatedContext(uid).firestore();
@@ -150,7 +149,7 @@ test('read marker fields, timestamps, listing and deletes are restricted', async
     lastReadAt: serverTimestamp(), extra: 'not allowed',
   }));
   await assertFails(getDocs(collection(db,
-    'parents/parent-a/children/child-a/family_read_state')));
+      'parents/parent-a/children/child-a/family_read_state')));
   await assertFails(deleteDoc(doc(db, readPath('child'))));
 });
 
@@ -161,5 +160,5 @@ test('unlinked and signed-out sessions cannot access a family thread', async () 
   await assertFails(setDoc(doc(db, pathFor(), 'no-auth'), message('child', '')));
   // The parent's account cannot use a different family's child path.
   await assertFails(createAs('parent-a', message('parent', 'parent-a'),
-    'child-b', 'parent-b'));
+      'child-b', 'parent-b'));
 });
