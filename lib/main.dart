@@ -9044,10 +9044,10 @@ class _ChildJourneyCodeScreenState extends State<ChildJourneyCodeScreen> {
 
       final result = await state.claimChildByAccessCode(_code);
 
-      _pendingTestAuthUid = null;
       if (result == null) {
         throw Exception('That code was not recognised.');
       }
+      _pendingTestAuthUid = null;
 
       if (mounted) {
         setState(() {
@@ -14917,10 +14917,10 @@ class _ChildAccessCodeScreenState extends State<ChildAccessCodeScreen> {
 
       final result = await state.claimChildByAccessCode(_codeController.text);
 
-      _pendingTestAuthUid = null;
       if (result == null) {
         throw Exception('That code was not recognised.');
       }
+      _pendingTestAuthUid = null;
 
       if (mounted) {
         setState(() {
