@@ -39,7 +39,7 @@ class _ZeevAvatarLabScreenState extends State<ZeevAvatarLabScreen> {
   bool _precacheStarted = false;
 
   String get artworkKey =>
-      'zeev_v1_blue_${expression.name}_${accessory.name}';
+      'zeev_v3_blue_${expression.name}_${accessory.name}';
 
   @override
   void didChangeDependencies() {
@@ -51,7 +51,7 @@ class _ZeevAvatarLabScreenState extends State<ZeevAvatarLabScreen> {
         unawaited(
           precacheImage(
             AssetImage(
-              'assets/avatar_prototype/zeev_v1_blue_${face.name}_${item.name}.webp',
+              'assets/avatar_prototype/zeev_v3_blue_${face.name}_${item.name}.webp',
             ),
             context,
             onError: (Object error, StackTrace? stackTrace) {},
