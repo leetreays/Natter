@@ -15,13 +15,28 @@ setGlobalOptions({
 });
 
 const db = admin.firestore();
+
+// Admin SDK bypasses Firestore rules, so every callable must enforce the
+// same fail-closed, console-managed founder-only test account restriction.
+async function requireFounderTestAccess(request) {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'You must be signed in.');
+  }
+  const approval = await db.doc('founder_test_access/approved').get();
+  const uids = approval.exists ? approval.data().uids : null;
+  if (!Array.isArray(uids) || !uids.includes(request.auth.uid)) {
+    throw new HttpsError('permission-denied',
+        'This account is not approved for the Natter test release.',
+        {reason: 'founder-test-access-required'});
+  }
+}
 const {safeSelection, syncFriendAvatarProjection, AvatarProjectionDenied} =
   require('./avatar-projection');
 
 // Existing approved conversations are hydrated on demand. The callable
 // returns no private profile data and cannot publish for an unrelated caller.
 exports.refreshFriendAvatarProjection = onCall(async (request) => {
-  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  await requireFounderTestAccess(request);
   try {
     await syncFriendAvatarProjection(db, request.data && request.data.conversationId,
         {viewerUid: request.auth.uid});
@@ -121,9 +136,7 @@ exports.projectConversationReadState = onDocumentWritten(
     });
 
 exports.claimChildAccessCode = onCall(async (request) => {
-  if (!request.auth) {
-    throw new HttpsError('unauthenticated', 'You must be signed in.');
-  }
+  await requireFounderTestAccess(request);
 
   const provider = request.auth.token.firebase &&
     request.auth.token.firebase.sign_in_provider;
@@ -300,9 +313,7 @@ exports.createFriendRequest = onCall(async (request) => {
   try {
     console.log('STEP 1: callable entered');
 
-    if (!request.auth) {
-      throw new HttpsError('unauthenticated', 'You must be signed in.');
-    }
+    await requireFounderTestAccess(request);
 
     console.log('STEP 2: auth present', request.auth.uid);
 
@@ -386,9 +397,7 @@ exports.createFriendRequest = onCall(async (request) => {
 });
 
 exports.approveFriendRequest = onCall(async (request) => {
-  if (!request.auth) {
-    throw new HttpsError('unauthenticated', 'You must be signed in.');
-  }
+  await requireFounderTestAccess(request);
 
   const requestId = String(
       (request.data && request.data.requestId) || '',
@@ -564,9 +573,7 @@ exports.approveFriendRequest = onCall(async (request) => {
 });
 
 exports.blockFriendRequest = onCall(async (request) => {
-  if (!request.auth) {
-    throw new HttpsError('unauthenticated', 'You must be signed in.');
-  }
+  await requireFounderTestAccess(request);
 
   const requestId = String(request.data && request.data.requestId || '').trim();
 
