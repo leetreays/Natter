@@ -5118,15 +5118,15 @@ class AppState extends ChangeNotifier {
     return FirebaseFirestore.instance.collection('conversations');
   }
 
-  Stream<List<ConversationRecord>> conversationsForChildStream({
+  Stream<ChatListLoadState<ConversationRecord>> conversationsForChildStream({
     required String childId,
   }) {
     final parentId = activeParentId;
     final authUid = FirebaseAuth.instance.currentUser?.uid;
 
     if (parentId == null || parentId.isEmpty || authUid == null) {
-      return Stream<List<ConversationRecord>>.value(
-        const <ConversationRecord>[],
+      return Stream<ChatListLoadState<ConversationRecord>>.value(
+        const ChatListLoadState<ConversationRecord>(conversations: []),
       );
     }
 
@@ -5137,7 +5137,7 @@ class AppState extends ChangeNotifier {
         .doc(childId)
         .collection('conversation_refs');
 
-    return Stream<List<ConversationRecord>>.multi((controller) {
+    return Stream<ChatListLoadState<ConversationRecord>>.multi((controller) {
       QuietFreezeTrace.add('chat source attached');
       final projectionByConversationId = <String, Map<String, dynamic>>{};
 
@@ -5145,6 +5145,8 @@ class AppState extends ChangeNotifier {
           <String, DocumentSnapshot<Map<String, dynamic>>>{};
 
       final loadedConversationIds = <String>{};
+      final retryingIds = <String>{};
+      final unavailableIds = <String>{};
 
       final conversationSubscriptions =
           <
@@ -5189,7 +5191,11 @@ class AppState extends ChangeNotifier {
 
         QuietFreezeTrace.add('chat list emitted count=${items.length}');
         hasEmitted = true;
-        controller.add(items);
+        controller.add(ChatListLoadState<ConversationRecord>(
+          conversations: items,
+          checking: retryingIds.isNotEmpty || !loadedConversationIds.containsAll(targetIds),
+          unavailable: unavailableIds.isNotEmpty,
+        ));
       }
 
       final projectionsSubscription = projectionRef.snapshots(includeMetadataChanges: true).listen(
@@ -5221,6 +5227,8 @@ class AppState extends ChangeNotifier {
 
             conversationSnapshots.remove(conversationId);
             loadedConversationIds.remove(conversationId);
+            retryingIds.remove(conversationId);
+            unavailableIds.remove(conversationId);
           }
 
           projectionByConversationId
@@ -5241,6 +5249,15 @@ class AppState extends ChangeNotifier {
               retryable: (error) => error is FirebaseException &&
                   const ['permission-denied', 'unavailable', 'deadline-exceeded', 'unauthenticated'].contains(error.code),
               isCurrent: () => isCurrent() && projectionByConversationId.containsKey(conversationId),
+              onRetryDecision: (willRetry) {
+                if (willRetry) {
+                  retryingIds.add(conversationId);
+                  unavailableIds.remove(conversationId);
+                } else {
+                  retryingIds.remove(conversationId);
+                  unavailableIds.add(conversationId);
+                }
+              },
             ).listen(
                   (conversationSnapshot) {
                     final label = QuietFreezeTrace.conversation(conversationId);
@@ -5258,6 +5275,8 @@ class AppState extends ChangeNotifier {
                         conversationSnapshot;
 
                     loadedConversationIds.add(conversationId);
+                    retryingIds.remove(conversationId);
+                    unavailableIds.remove(conversationId);
 
                     emitCombinedState();
                   },
@@ -5287,6 +5306,8 @@ class AppState extends ChangeNotifier {
           projectionByConversationId.clear();
           conversationSnapshots.clear();
           loadedConversationIds.clear();
+          retryingIds.clear();
+          unavailableIds.clear();
           for (final subscription in conversationSubscriptions.values) {
             unawaited(subscription.cancel());
           }
@@ -19649,9 +19670,10 @@ class _ChirpNudgeState extends State<ChirpNudge> {
 
 class _ChatsHeaderWithChirp extends StatefulWidget {
   final AppState state;
-  final Stream<List<ConversationRecord>>? conversationsStream;
+  final Stream<ChatListLoadState<ConversationRecord>>? conversationsStream;
 
   const _ChatsHeaderWithChirp({
+    super.key,
     required this.state,
     required this.conversationsStream,
   });
@@ -19725,10 +19747,12 @@ class _ChatsHeaderWithChirpState extends State<_ChatsHeaderWithChirp> {
       return _header(message: null);
     }
 
-    return StreamBuilder<List<ConversationRecord>>(
+    return StreamBuilder<ChatListLoadState<ConversationRecord>>(
       stream: widget.conversationsStream,
       builder: (context, snapshot) {
-        final conversations = snapshot.data ?? const <ConversationRecord>[];
+        final conversations = snapshot.hasError
+            ? const <ConversationRecord>[]
+            : snapshot.data?.conversations ?? const <ConversationRecord>[];
 
         if (conversations.isEmpty) {
           if (_chirpExpanded) {
@@ -19788,8 +19812,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   Stream<List<ChildContactRequest>>? _outgoingRequestsStream;
   Stream<List<ChildContactRequest>>? _incomingRequestsStream;
-  Stream<List<ConversationRecord>>? _conversationsStream;
-  StreamSubscription<List<ConversationRecord>>? _conversationSourceSubscription;
+  Stream<ChatListLoadState<ConversationRecord>>? _conversationsStream;
+  StreamSubscription<ChatListLoadState<ConversationRecord>>? _conversationSourceSubscription;
 
   @override
   void dispose() {
@@ -21466,6 +21490,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     padding: const EdgeInsets.fromLTRB(14, 14, 14, 90),
                     children: [
                       _ChatsHeaderWithChirp(
+                        key: ValueKey((_streamParentId, _streamChildId, _streamAuthUid)),
                         state: state,
                         conversationsStream: _conversationsStream,
                       ),
@@ -21553,24 +21578,24 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               final hasPending =
                                   outgoing.isNotEmpty || incoming.isNotEmpty;
 
-                              return StreamBuilder<List<ConversationRecord>>(
+                              return StreamBuilder<ChatListLoadState<ConversationRecord>>(
                                 key: ValueKey((_streamParentId, _streamChildId, _streamAuthUid)),
                                 stream: _conversationsStream,
                                 builder: (context, conversationSnapshot) {
                                   if (conversationSnapshot.hasError) {
                                     return _smallErrorCard(
-                                      'Could not load conversations: ${conversationSnapshot.error}',
+                                      'Your chats are unavailable right now. Please try again in a moment.',
                                     );
                                   }
 
                                   if (conversationSnapshot.connectionState ==
                                           ConnectionState.waiting &&
                                       !conversationSnapshot.hasData) {
-                                    return const SizedBox.shrink();
+                                    return _smallErrorCard('Getting your chats ready…');
                                   }
 
-                                  final conversations =
-                                      conversationSnapshot.data ?? [];
+                                  final loadState = conversationSnapshot.data;
+                                  final conversations = loadState?.conversations ?? const <ConversationRecord>[];
                                   final sortedConversations =
                                       List<ConversationRecord>.from(
                                         conversations,
@@ -21585,12 +21610,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                         return a.id.compareTo(b.id);
                                       });
 
-                                  if (conversations.isEmpty && !hasPending) {
+                                  if (loadState?.isConfirmedEmpty == true && !hasPending) {
                                     return _buildEmptyState(context);
                                   }
 
                                   return Column(
                                     children: [
+                                      if (loadState == null || loadState.checking)
+                                        _smallErrorCard('Getting your chats ready…'),
+                                      if (loadState?.unavailable == true)
+                                        _smallErrorCard('Some chats are unavailable right now. Please try again in a moment.'),
                                       ...sortedConversations.map((
                                         conversation,
                                       ) {
