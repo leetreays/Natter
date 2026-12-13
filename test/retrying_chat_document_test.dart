@@ -6,6 +6,13 @@ import '../lib/avatar/retrying_chat_document.dart';
 Future<void> flush() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  test('only a settled authorised empty list is a genuine empty state', () {
+    expect(const ChatListLoadState<String>(conversations: []).isConfirmedEmpty, isTrue);
+    expect(const ChatListLoadState<String>(conversations: [], checking: true).isConfirmedEmpty, isFalse);
+    expect(const ChatListLoadState<String>(conversations: [], unavailable: true).isConfirmedEmpty, isFalse);
+    expect(const ChatListLoadState<String>(conversations: ['confirmed'], checking: true).isConfirmedEmpty, isFalse);
+  });
+
   test('a denied listener reports error then recovers through a new subscription', () async {
     final sources = <StreamController<String>>[];
     final events = <String>[];
@@ -45,6 +52,7 @@ void main() {
   test('cached events cannot reset the retry budget', () async {
     final sources = <StreamController<String>>[];
     final errors = <Object>[];
+    final decisions = <bool>[];
     final subscription = retryingChatDocumentStream<String>(
       watch: () {
         final source = StreamController<String>();
@@ -54,6 +62,7 @@ void main() {
       isConfirmed: (value) => value == 'server',
       retryable: (_) => true,
       isCurrent: () => true,
+      onRetryDecision: decisions.add,
       delays: const [Duration.zero],
     ).listen((_) {}, onError: (Object error) => errors.add(error));
     try {
@@ -66,6 +75,8 @@ void main() {
       await flush();
       expect(sources, hasLength(2));
       expect(errors, ['denied', 'denied']);
+      expect(decisions, [true, false],
+          reason: 'the final denial must end the checking state');
     } finally {
       await subscription.cancel();
       for (final source in sources) {
