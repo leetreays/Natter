@@ -15494,6 +15494,25 @@ Widget childWelcomeDestination(AppState state, {bool remembered = false}) {
   }
 }
 
+bool welcomeRouteIsCurrent(BuildContext context, NatterOwnAvatarSource? source) {
+  final state = AppStateScope.of(context);
+  return source == null ? !state.hasActiveChildSession : source.isCurrent;
+}
+
+Widget unavailableWelcomeRoute(BuildContext context) => BrandScaffold(
+  background: const NatterChildBackground(),
+  child: Center(
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Text('Your welcome is unavailable right now.', style: TextStyle(color: Colors.white)),
+      TextButton(
+        onPressed: () => Navigator.pushAndRemoveUntil(
+          context, calmRoute(const StartupRouterScreen()), (_) => false),
+        child: const Text('Reopen Natter', style: TextStyle(color: NatterChildTheme.connect)),
+      ),
+    ]),
+  ),
+);
+
 class PromiseScreen extends StatefulWidget {
   final String name;
 
@@ -15654,6 +15673,7 @@ class _PromiseScreenState extends State<PromiseScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!welcomeRouteIsCurrent(context, widget.source)) return unavailableWelcomeRoute(context);
     final canContinue = selected.length == 3 && !_sealing;
     final remaining = 3 - selected.length;
 
@@ -17014,7 +17034,11 @@ class _WelcomeCharacterScreenState extends State<WelcomeCharacterScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => BrandScaffold(
+  Widget build(BuildContext context) {
+    if (widget.source == null || !welcomeRouteIsCurrent(context, widget.source)) {
+      return unavailableWelcomeRoute(context);
+    }
+    return BrandScaffold(
     background: const NatterChildBackground(),
     child: Center(
       child: SingleChildScrollView(
@@ -17054,6 +17078,7 @@ class _WelcomeCharacterScreenState extends State<WelcomeCharacterScreen> {
       ),
     ),
   );
+  }
 }
 
 class CeremonyScreen extends StatefulWidget {
@@ -17159,6 +17184,7 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!welcomeRouteIsCurrent(context, widget.source)) return unavailableWelcomeRoute(context);
     final badge = badgeForPromises(widget.promises.toSet());
 
     return BrandScaffold(
