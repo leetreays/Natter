@@ -6,6 +6,7 @@ import 'avatar_art.dart';
 import 'avatar_catalogue.dart';
 import 'avatar_creator.dart';
 import 'quiet_freeze_trace.dart';
+import 'welcome_rite_progress.dart';
 
 /// Only the linked child's existing private profile is used. No friend
 /// projection, global profile lookup or changes to the legacy avatar field.
@@ -33,10 +34,92 @@ class NatterOwnAvatarSource {
     return catalogue.decodeSelection(snapshot.data()?['avatarSelection']);
   }
 
+  Future<WelcomeRiteProgress> beginWelcomeRite() async {
+    if (!isCurrent) throw StateError('Child session changed');
+    return document.firestore.runTransaction<WelcomeRiteProgress>((tx) async {
+      if (!isCurrent) throw StateError('Child session changed');
+      final snapshot = await tx.get(document);
+      final data = snapshot.data();
+      if (!owns(data)) throw StateError('Child session not linked');
+      final progress = WelcomeRiteProgress.fromProfile(data!);
+      if (progress.stage != WelcomeRiteStage.legacy) return progress;
+      tx.update(document, {'welcomeRiteStage': 'promises'});
+      return const WelcomeRiteProgress(WelcomeRiteStage.promises);
+    });
+  }
+
+  Future<void> sealWelcomePromises(List<String> promises) async {
+    if (!validWelcomePromises(promises) || !isCurrent) {
+      throw StateError('Invalid promises or child session');
+    }
+    await document.firestore.runTransaction<void>((tx) async {
+      if (!isCurrent) throw StateError('Child session changed');
+      final snapshot = await tx.get(document);
+      final data = snapshot.data();
+      if (!owns(data)) throw StateError('Child session not linked');
+      final progress = WelcomeRiteProgress.fromProfile(data!);
+      if (progress.stage != WelcomeRiteStage.promises) {
+        throw StateError('Welcome step changed');
+      }
+      tx.update(document, {
+        'promises': List<String>.of(promises),
+        'welcomeRiteStage': 'character',
+      });
+    });
+  }
+
+  Future<void> skipWelcomeCharacter() async {
+    if (!isCurrent) throw StateError('Child session changed');
+    await document.firestore.runTransaction<void>((tx) async {
+      if (!isCurrent) throw StateError('Child session changed');
+      final snapshot = await tx.get(document);
+      final data = snapshot.data();
+      if (!owns(data)) throw StateError('Child session not linked');
+      if (WelcomeRiteProgress.fromProfile(data!).stage != WelcomeRiteStage.character) {
+        throw StateError('Welcome step changed');
+      }
+      // Do not clear or overwrite a previously saved avatar.
+      tx.update(document, {'welcomeRiteStage': 'ceremony'});
+    });
+  }
+
+  Future<bool> completeWelcomeRite(String name, List<String> promises) async {
+    if (!isCurrent || !validWelcomePromises(promises)) {
+      throw StateError('Invalid promises or child session');
+    }
+    return document.firestore.runTransaction<bool>((tx) async {
+      if (!isCurrent) throw StateError('Child session changed');
+      final snapshot = await tx.get(document);
+      final data = snapshot.data();
+      if (!owns(data)) throw StateError('Child session not linked');
+      final progress = WelcomeRiteProgress.fromProfile(data!);
+      if (progress.stage == WelcomeRiteStage.complete) return false;
+      if (progress.stage != WelcomeRiteStage.ceremony ||
+          !progress.promises.toSet().containsAll(promises)) {
+        throw StateError('Welcome step changed');
+      }
+      // Retain the existing private users record, but only mark completion
+      // when both writes have been acknowledged in the same transaction.
+      tx.set(document.firestore.collection('users').doc(authUid), {
+        'uid': authUid,
+        'name': name,
+        'promises': List<String>.of(promises),
+        'createdAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      tx.update(document, {
+        'hasCompletedChildRite': true,
+        'riteCompletedAt': FieldValue.serverTimestamp(),
+        'welcomeRiteStage': FieldValue.delete(),
+      });
+      return true;
+    });
+  }
+
   Future<void> save(
     NatterAvatarCatalogue catalogue,
-    NatterAvatarSelection selection,
-  ) async {
+    NatterAvatarSelection selection, {
+    bool welcomeCharacter = false,
+  }) async {
     final payload = catalogue.encodeSelection(selection);
     if (!isCurrent) throw StateError('Child session changed');
     // A transaction requires a server connection. Do not claim success for
@@ -46,7 +129,14 @@ class NatterOwnAvatarSource {
       if (!isCurrent) throw StateError('Child session changed');
       final snapshot = await transaction.get(document);
       if (!owns(snapshot.data())) throw StateError('Child session not linked');
-      transaction.update(document, {'avatarSelection': payload});
+      if (welcomeCharacter &&
+          WelcomeRiteProgress.fromProfile(snapshot.data()!).stage != WelcomeRiteStage.character) {
+        throw StateError('Welcome step changed');
+      }
+      transaction.update(document, {
+        'avatarSelection': payload,
+        if (welcomeCharacter) 'welcomeRiteStage': 'ceremony',
+      });
     });
     QuietFreezeTrace.add('own avatar save committed');
   }
@@ -172,8 +262,15 @@ class _NatterOwnAvatarPortraitState extends State<NatterOwnAvatarPortrait> {
 /// Fresh server read whenever the account editor route is mounted, including
 /// a browser history restoration. A stale session cannot save.
 class NatterOwnAvatarEditor extends StatefulWidget {
-  const NatterOwnAvatarEditor({super.key, required this.source});
+  const NatterOwnAvatarEditor({
+    super.key,
+    required this.source,
+    this.welcomeCharacter = false,
+    this.onSaved,
+  });
   final NatterOwnAvatarSource source;
+  final bool welcomeCharacter;
+  final VoidCallback? onSaved;
 
   @override
   State<NatterOwnAvatarEditor> createState() => _NatterOwnAvatarEditorState();
@@ -218,7 +315,11 @@ class _NatterOwnAvatarEditorState extends State<NatterOwnAvatarEditor> {
       return NatterAvatarAccountFlow(
         catalogue: catalogue,
         initialSelection: selection,
-        onSave: (choice) => widget.source.save(catalogue, choice),
+        onSave: (choice) async {
+          await widget.source.save(catalogue, choice,
+            welcomeCharacter: widget.welcomeCharacter);
+          if (mounted && widget.source.isCurrent) widget.onSaved?.call();
+        },
       );
     },
   );
