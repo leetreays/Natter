@@ -15,7 +15,11 @@ import {
 } from 'firebase/functions';
 import {collection, doc, getDoc, getDocs, setDoc} from 'firebase/firestore';
 
-const projectId = 'natter-drp';
+// Never use the production project for this integration exercise.
+const projectId = 'demo-natter-approval';
+if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST || '')) {
+  throw new Error('Local Firestore emulator required');
+}
 const requestId = 'child-a_child-b';
 
 let testEnvironment;
