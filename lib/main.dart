@@ -21,6 +21,7 @@ import 'avatar/own_avatar_identity.dart';
 import 'avatar/friend_avatar_identity.dart';
 import 'avatar/quiet_freeze_trace.dart';
 import 'avatar/retrying_chat_document.dart';
+import 'avatar/welcome_rite_progress.dart';
 
 Future<User> ensureSignedIn() async {
   final auth = FirebaseAuth.instance;
@@ -6938,6 +6939,7 @@ class AppState extends ChangeNotifier {
     hasSeenAddFriendPrompt = false;
     hasSeenAddFriendSuccess = false;
     hasCompletedChildRite = false;
+    welcomeRiteProgress = const WelcomeRiteProgress(WelcomeRiteStage.legacy);
     onboardingStep = 0;
   }
 
@@ -6967,6 +6969,7 @@ class AppState extends ChangeNotifier {
     await prefs.setString('child_friend_code', childFriendCode);
 
     _childSession = session;
+    welcomeRiteProgress = const WelcomeRiteProgress(WelcomeRiteStage.legacy);
     QuietFreezeTrace.add('child session linked');
     activeChildFriendCode = childFriendCode;
 
@@ -6981,7 +6984,8 @@ class AppState extends ChangeNotifier {
 
     await hydrateChildOnboardingState();
 
-    await loadQuietHoursForActiveChild();
+    welcomeRiteProgress = const WelcomeRiteProgress(WelcomeRiteStage.legacy);
+    await loadQuietHoursForActiveChild(hydrateWelcome: true);
 
     notifyListeners();
   }
@@ -7025,19 +7029,17 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> hydrateChildRiteStateFromFirestore() async {
-    if (activeParentId == null || activeChildId == null) return;
-
-    final doc = await FirebaseFirestore.instance
-        .collection('parents')
-        .doc(activeParentId)
-        .collection('children')
-        .doc(activeChildId)
-        .get();
-
-    final data = doc.data() ?? {};
-
-    hasCompletedChildRite = data['hasCompletedChildRite'] == true;
-
+    final source = ownAvatarSource;
+    if (source == null) throw StateError('Child session not linked');
+    final doc = await source.document.get(const GetOptions(source: Source.server));
+    if (!source.owns(doc.data())) throw StateError('Child session not linked');
+    var progress = WelcomeRiteProgress.fromProfile(doc.data()!);
+    if (progress.stage == WelcomeRiteStage.legacy) {
+      progress = await source.beginWelcomeRite();
+    }
+    if (!source.isCurrent) throw StateError('Child session changed');
+    welcomeRiteProgress = progress;
+    hasCompletedChildRite = progress.stage == WelcomeRiteStage.complete;
     await saveChildOnboardingState();
   }
 
@@ -7191,6 +7193,7 @@ class AppState extends ChangeNotifier {
   bool hasSeenAddFriendPrompt = false;
   bool hasSeenAddFriendSuccess = false;
   bool hasCompletedChildRite = false;
+  WelcomeRiteProgress welcomeRiteProgress = const WelcomeRiteProgress(WelcomeRiteStage.legacy);
 
   bool hasSeenParentOnboarding = false;
 
@@ -7487,6 +7490,27 @@ class AppState extends ChangeNotifier {
     required String name,
     required List<String> promises,
   }) async {
+    if (!validWelcomePromises(promises)) throw StateError('Invalid promises');
+    final source = ownAvatarSource;
+    if (hasActiveChildSession) {
+      if (source == null) throw StateError('Child session not linked');
+      final newlyCompleted = await source.completeWelcomeRite(name, promises);
+      if (!source.isCurrent) throw StateError('Child session changed');
+      welcomeRiteProgress = const WelcomeRiteProgress(WelcomeRiteStage.complete);
+      if (!newlyCompleted) {
+        hasCompletedChildRite = true;
+        return;
+      }
+    } else {
+      // Preserve the historical unlinked Rite route.
+      final user = await ensureSignedIn();
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        'uid': user.uid,
+        'name': name,
+        'promises': promises,
+        'createdAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }
     lastName = name;
     lastPromises = List<String>.from(promises);
     lastBadge = badgeForPromises(promises.toSet());
@@ -7509,31 +7533,13 @@ class AppState extends ChangeNotifier {
     hasSeenAddFriendSuccess = false;
     onboardingStep = 0;
 
-    final user = await ensureSignedIn();
-
-    await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-      'uid': user.uid,
-      'name': name,
-      'promises': promises,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-
-    await saveChildOnboardingState();
-
-    if (activeParentId != null && activeChildId != null) {
-      await FirebaseFirestore.instance
-          .collection('parents')
-          .doc(activeParentId)
-          .collection('children')
-          .doc(activeChildId)
-          .set({
-            'hasCompletedChildRite': true,
-            'riteCompletedAt': FieldValue.serverTimestamp(),
-            'promises': promises,
-          }, SetOptions(merge: true));
+    // The server completion is authoritative. A local preference failure
+    // must not undo a successfully completed welcome.
+    try {
+      await saveChildOnboardingState();
+    } catch (_) {
+      // The next authorised profile read restores the completed state.
     }
-
-    await saveChildOnboardingState();
 
     notifyListeners();
   }
@@ -7551,11 +7557,30 @@ class AppState extends ChangeNotifier {
         .doc(session.childId);
   }
 
-  Future<void> loadQuietHoursForActiveChild() async {
+  Future<void> loadQuietHoursForActiveChild({bool hydrateWelcome = false}) async {
     if (!hasActiveChildSession) return;
 
+    final source = ownAvatarSource;
     final snap = await childDocRef().get();
     final data = snap.data() ?? {};
+    if (hydrateWelcome && source != null && source.owns(snap.data())) {
+      var progress = WelcomeRiteProgress.fromProfile(data);
+      // Only pending welcome flows need another confirmation if the first
+      // profile read came from cache. Established startup is unchanged.
+      if (progress.pending && snap.metadata.isFromCache) {
+        try {
+          final fresh = await source.document.get(const GetOptions(source: Source.server));
+          if (!source.owns(fresh.data())) throw StateError('Child session not linked');
+          progress = WelcomeRiteProgress.fromProfile(fresh.data()!);
+        } on FirebaseException {
+          // An offline pending flow can be resumed visually, but no stage
+          // can advance until the owned server transaction succeeds.
+        }
+      }
+      if (!source.isCurrent) throw StateError('Child session changed');
+      welcomeRiteProgress = progress;
+      hasCompletedChildRite = progress.stage == WelcomeRiteStage.complete;
+    }
 
     quietHoursEnabled = data['quietHoursEnabled'] == true;
 
@@ -9051,19 +9076,12 @@ class _ChildJourneyCodeScreenState extends State<ChildJourneyCodeScreen> {
       await state.hydrateChildRiteStateFromFirestore();
       await state.loadQuietHoursForActiveChild();
 
-      if (!state.hasCompletedChildRite) {
-        Navigator.pushAndRemoveUntil(
-          context,
-          calmRoute(PromiseScreen(name: state.effectiveChildName)),
-          (_) => false,
-        );
-      } else {
-        Navigator.pushAndRemoveUntil(
-          context,
-          calmRoute(const ChatsScreen()),
-          (_) => false,
-        );
-      }
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        calmRoute(childWelcomeDestination(state)),
+        (_) => false,
+      );
     } catch (e) {
       if (!mounted) return;
 
@@ -10137,7 +10155,7 @@ class _StartupRouterScreenState extends State<StartupRouterScreen> {
         return;
       }
 
-      Navigator.pushReplacement(context, calmRoute(const ChatsScreen()));
+      Navigator.pushReplacement(context, calmRoute(childWelcomeDestination(state, remembered: true)));
       return;
     }
 
@@ -14911,19 +14929,12 @@ class _ChildAccessCodeScreenState extends State<ChildAccessCodeScreen> {
       await state.hydrateChildRiteStateFromFirestore();
       await state.loadQuietHoursForActiveChild();
 
-      if (!state.hasCompletedChildRite) {
-        Navigator.pushAndRemoveUntil(
-          context,
-          calmRoute(PromiseScreen(name: state.effectiveChildName)),
-          (_) => false,
-        );
-      } else {
-        Navigator.pushAndRemoveUntil(
-          context,
-          calmRoute(const ChatsScreen()),
-          (_) => false,
-        );
-      }
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        calmRoute(childWelcomeDestination(state)),
+        (_) => false,
+      );
     } catch (e) {
       if (!mounted) return;
 
@@ -15458,6 +15469,26 @@ class _RiteScreenState extends State<RiteScreen> {
   }
 }
 
+// The stored marker is used only for this new welcome flow. An established
+// remembered account with no marker keeps the previous Chats startup route.
+Widget childWelcomeDestination(AppState state, {bool remembered = false}) {
+  final progress = state.welcomeRiteProgress;
+  switch (progress.stage) {
+    case WelcomeRiteStage.complete:
+      return const ChatsScreen();
+    case WelcomeRiteStage.character:
+      return WelcomeCharacterScreen(name: state.effectiveChildName, promises: progress.promises);
+    case WelcomeRiteStage.ceremony:
+      return CeremonyScreen(name: state.effectiveChildName, promises: progress.promises);
+    case WelcomeRiteStage.promises:
+      return PromiseScreen(name: state.effectiveChildName);
+    case WelcomeRiteStage.legacy:
+      return remembered || state.hasCompletedChildRite
+          ? const ChatsScreen()
+          : PromiseScreen(name: state.effectiveChildName);
+  }
+}
+
 class PromiseScreen extends StatefulWidget {
   final String name;
 
@@ -15468,16 +15499,10 @@ class PromiseScreen extends StatefulWidget {
 }
 
 class _PromiseScreenState extends State<PromiseScreen> {
-  final options = const [
-    'Be kind',
-    'No secrets from adults',
-    'If it feels weird, stop',
-    'Ask before adding friends',
-    'Keep it text-only',
-    'Take breaks',
-  ];
+  final options = welcomePromiseOptions;
 
   final Set<String> selected = {};
+  bool _sealing = false;
 
   bool justCompletedPromiseSet = false;
 
@@ -15522,6 +15547,7 @@ class _PromiseScreenState extends State<PromiseScreen> {
   }
 
   void _togglePromise(String promise) {
+    if (_sealing) return;
     final isOn = selected.contains(promise);
 
     if (!isOn && selected.length >= 3) {
@@ -15553,19 +15579,30 @@ class _PromiseScreenState extends State<PromiseScreen> {
   }
 
   Future<void> _seal() async {
+    if (_sealing || selected.length != 3) return;
     final promises = selected.toList();
-
+    final state = AppStateScope.of(context);
+    setState(() => _sealing = true);
     try {
-      await AppStateScope.of(
-        context,
-      ).recordRite(name: widget.name, promises: promises);
-
-      if (!mounted) return;
-
-      Navigator.push(
-        context,
-        calmRoute(CeremonyScreen(name: widget.name, promises: promises)),
-      );
+      final source = state.ownAvatarSource;
+      if (state.hasActiveChildSession) {
+        if (source == null) throw StateError('Child session not linked');
+        final progress = await source.beginWelcomeRite();
+        if (!source.isCurrent) throw StateError('Child session changed');
+        if (progress.stage != WelcomeRiteStage.promises) {
+          state.welcomeRiteProgress = progress;
+          if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+          Navigator.pushReplacement(context, calmRoute(childWelcomeDestination(state)));
+          return;
+        }
+        await source.sealWelcomePromises(promises);
+        if (!source.isCurrent) throw StateError('Child session changed');
+        state.welcomeRiteProgress = WelcomeRiteProgress(WelcomeRiteStage.character, promises);
+      }
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      Navigator.pushReplacement(context, calmRoute(source == null
+          ? CeremonyScreen(name: widget.name, promises: promises)
+          : WelcomeCharacterScreen(name: widget.name, promises: promises)));
     } catch (e) {
       if (!mounted) return;
 
@@ -15602,12 +15639,14 @@ class _PromiseScreenState extends State<PromiseScreen> {
             ),
           ),
         );
+    } finally {
+      if (mounted) setState(() => _sealing = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final canContinue = selected.length == 3;
+    final canContinue = selected.length == 3 && !_sealing;
     final remaining = 3 - selected.length;
 
     return BrandScaffold(
@@ -16914,6 +16953,95 @@ class _JourneyScreenState extends State<JourneyScreen> {
   }
 }
 
+/// A separate, optional invitation; the approved five-screen creator itself
+/// is reused unchanged. Closing it returns here rather than skipping silently.
+class WelcomeCharacterScreen extends StatefulWidget {
+  const WelcomeCharacterScreen({super.key, required this.name, required this.promises});
+  final String name;
+  final List<String> promises;
+
+  @override
+  State<WelcomeCharacterScreen> createState() => _WelcomeCharacterScreenState();
+}
+
+class _WelcomeCharacterScreenState extends State<WelcomeCharacterScreen> {
+  bool _busy = false;
+
+  Future<void> _continue({required bool create}) async {
+    if (_busy) return;
+    final state = AppStateScope.of(context);
+    final source = state.ownAvatarSource;
+    if (source == null || !source.isCurrent) return;
+    setState(() => _busy = true);
+    try {
+      if (create) {
+        var saved = false;
+        await Navigator.push<void>(context, calmRoute<void>(
+          NatterOwnAvatarEditor(source: source, welcomeCharacter: true,
+            onSaved: () => saved = true),
+        ));
+        if (!saved) return;
+      } else {
+        await source.skipWelcomeCharacter();
+      }
+      if (!mounted || !source.isCurrent || ModalRoute.of(context)?.isCurrent != true) return;
+      state.welcomeRiteProgress = WelcomeRiteProgress(WelcomeRiteStage.ceremony, widget.promises);
+      Navigator.pushReplacement(context, calmRoute(
+        CeremonyScreen(name: widget.name, promises: widget.promises),
+      ));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('We couldn’t save your choice just yet. Please try again.'),
+      ));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => BrandScaffold(
+    background: const NatterChildBackground(),
+    child: Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Image.asset(NatterBrand.logoPath, height: 62),
+              const SizedBox(height: 28),
+              Text('Make Natter your own', textAlign: TextAlign.center,
+                style: NatterChildTheme.screenTitle),
+              const SizedBox(height: 12),
+              Text('Choose a character to represent you in your friendships. You can change your look whenever you like.',
+                textAlign: TextAlign.center, style: NatterChildTheme.screenSubtitle),
+              const SizedBox(height: 32),
+              SizedBox(height: 54, child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: NatterChildTheme.grow,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: _busy ? null : () => _continue(create: true),
+                child: const Text('Create my character'),
+              )),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: _busy ? null : () => _continue(create: false),
+                child: const Text('Maybe later', style: TextStyle(color: NatterChildTheme.connect)),
+              ),
+              Text('You can choose a character later, too.',
+                textAlign: TextAlign.center, style: NatterChildTheme.caption),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class CeremonyScreen extends StatefulWidget {
   final String name;
   final List<String> promises;
@@ -16928,6 +17056,7 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
   bool _showSeal = false;
   bool _showContent = false;
   bool _showEnter = false;
+  bool _entering = false;
 
   @override
   void initState() {
@@ -16989,8 +17118,22 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
     }
   }
 
-  void _enterNatter() {
-    Navigator.pushReplacement(context, calmRoute(const ChatsScreen()));
+  Future<void> _enterNatter() async {
+    if (_entering || !_showEnter) return;
+    final state = AppStateScope.of(context);
+    setState(() => _entering = true);
+    try {
+      await state.recordRite(name: widget.name, promises: widget.promises);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      Navigator.pushAndRemoveUntil(context, calmRoute(const ChatsScreen()), (_) => false);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('We couldn’t finish your welcome just yet. Please try again.'),
+      ));
+    } finally {
+      if (mounted) setState(() => _entering = false);
+    }
   }
 
   @override
@@ -17224,7 +17367,10 @@ class _CeremonyScreenState extends State<CeremonyScreen> {
 
                     const SizedBox(height: NatterChildTheme.spaceMd),
 
-                    _NatterEnterButton(onPressed: _enterNatter),
+                    if (_entering)
+                      const Center(child: CircularProgressIndicator())
+                    else
+                      _NatterEnterButton(onPressed: _enterNatter),
                   ],
                 ),
               ),
