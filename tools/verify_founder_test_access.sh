@@ -26,8 +26,16 @@ if [[ -d /usr/lib/jvm/java-21-openjdk-amd64 ]]; then
 fi
 node -v
 java -version
-run "Install committed root tooling" npm ci --no-audit --no-fund
-run "Install committed Functions dependencies" npm --prefix functions ci --no-audit --no-fund
+# Reuse the already-installed, regression-tested trial dependencies only
+# after the caller has compared all four manifests with the candidate.
+if [[ "${NATTER_REUSE_INSTALLED:-0}" == 1 ]]; then
+  run "Check existing root dependencies" npm ls --depth=0
+  run "Check existing Functions dependencies" npm --prefix functions ls --depth=0
+  run "Check installed Firebase CLI" ./node_modules/.bin/firebase --version
+else
+  run "Install committed root tooling" npm ci --no-audit --no-fund --prefer-offline
+  run "Install committed Functions dependencies" npm --prefix functions ci --no-audit --no-fund --prefer-offline
+fi
 run "Functions lint" npm --prefix functions run lint
 run "Existing Firestore permissions (183 tests)" ./node_modules/.bin/firebase emulators:exec --project demo-natter-avatar --only firestore "node --test --test-concurrency=1 test/firestore.rules.test.js test/avatar_friend.rules.test.js test/welcome_rite.rules.test.js functions/test/family-messages.rules.test.js functions/test/journey-send-route.rules.test.js"
 run "Founder-only restriction and avatar lifecycle" ./node_modules/.bin/firebase emulators:exec --project demo-natter-avatar --only auth,firestore,functions "node --test --test-concurrency=1 test/avatar_friend.callable.test.js test/founder_access.callable.test.js"
