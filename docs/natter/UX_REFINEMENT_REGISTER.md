@@ -46,8 +46,8 @@ Compiled from the current conversation, retrieved excerpts/summaries from earlie
 
 | ID | Workstream | Scope | Status | Origin |
 |---|---|---|---|---|
-| DX-01 | First-time child experience | Optional character creator between promises and welcoming ceremony. Preserve name/promises, saved choices, safe interruption/resume, existing accounts and skip path. No character requirement to message. | Next | 13 Dec |
-| DX-02 | Welcome ceremony | Bring the child's name, character and promises together; no score/reward for appearance. Distinct from eventual graduation. | Next | 13 Dec |
+| DX-01 | First-time child experience | Optional character creator between promises and welcoming ceremony. Preserve name/promises, saved choices, safe interruption/resume, existing accounts and skip path. No character requirement to message. | Accepted (10/10) | 13 Dec |
+| DX-02 | Welcome ceremony | Bring the child's name, character and promises together; no score/reward for appearance. Distinct from eventual graduation. | Accepted (7/7) | 13 Dec |
 | DX-03 | Personal boundaries | Independent child-initiated Take some space / block option, not restricted to receiving an unkind message. Keep ambiguity for the other child, provide safe unblocking, no pressure. | Design review | 13 Dec |
 | DX-04 | Message pacing | Reassess the disabled-send/slow-conversation design against the smoother messaging experience; retain intentional safety pauses, avoid accidental latency and flicker. | Design review | 10–11 Nov |
 | DX-05 | Kindness Engine | Review current v1.5 (context, exclusion, pressure, repeated targeting, escalation, nudges, repair) before adding further interventions; later context-aware moderation. | Design review | 8 May; 9 Jul; 10 Nov |
@@ -61,6 +61,7 @@ Compiled from the current conversation, retrieved excerpts/summaries from earlie
 
 ## C. Accepted work — do not reopen without new evidence
 
+- Welcome character invitation and personalised ceremony (10/10 and 7/7 accepted); shield fallback remains for no character, Enter Natter completes onboarding.
 - Avatar artwork: Brim, Zeev, Lumo, Pixl, Miri, Croft; 162 combinations, accepted visual tests; approved native creator style and six-character grid without scrolling on the tested phone.
 - Child identity persistence and friend portraits; Quiet Freeze Recovery V2: seven of seven live acceptance checks. Last shared portrait remains during blocking; latest portrait resumes after unblock.
 - Parent family-card names, separate actions and solid top-right blue unread badge: accepted November (PR #15).
@@ -72,13 +73,13 @@ Compiled from the current conversation, retrieved excerpts/summaries from earlie
 
 ## D. Proposed next online test release — Identity & Belonging
 
-Finish DX-01 and DX-02, freeze scope, then review the branch for release. Do not delay the controlled online build for the entire UX register. No merge or deployment has been performed at this checkpoint.
+DX-01 (10/10) and DX-02 (7/7) accepted by founder on 13 December 2026. Scope frozen; begin release review. Do not delay the controlled online build for the entire UX register. No merge or deployment has been performed at this checkpoint.
 
 Repository comparison on 13 Dec before this documentation change: feature/child-avatar-identity was 168 commits ahead and 0 behind main, with 216 changed files reported. Recheck at release. .github/workflows/deploy.yml builds Flutter release web with base href /Natter/ and publishes GitHub Pages on pushes to main (also manual dispatch). A branch preview from Codespaces is not this deployment.
 
 Release gates:
 - [ ] Verify working tree and explicitly preserve local/untracked assets; confirm manifest references are all committed and usable in a clean checkout (162 variations).
-- [ ] Verify creator onboarding/skip/resume and existing-account regressions, including welcome ceremony; no unnecessary onboarding replay.
+- [x] Verify creator onboarding/skip/resume and existing-account regressions, including welcome ceremony; no unnecessary onboarding replay. Founder acceptance 10/10 and 7/7 on 13 December 2026. Retest on final release candidate if code changes.
 - [ ] Run full Flutter tests, clean release web build, backend/Firestore tests, callable integration suite and lint against final commit.
 - [ ] Review real-device child/parent/friend/Quiet Freeze, messaging, unread counts, Quiet Hours, account switching, navigation and offline/rejection behavior. Record outstanding tests rather than claiming success.
 - [ ] Review unresolved intermittent permission-denied cause and safe bounded recovery; decide whether acceptable for controlled test deployment. Review offline effect of server-confirmed gating and simultaneous live-update checks.
