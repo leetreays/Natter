@@ -19,6 +19,7 @@ import 'navigation/natter_history_router.dart';
 import 'family/family_message_repository.dart';
 import 'avatar/own_avatar_identity.dart';
 import 'avatar/friend_avatar_identity.dart';
+import 'avatar/quiet_freeze_trace.dart';
 
 Future<User> ensureSignedIn() async {
   final auth = FirebaseAuth.instance;
@@ -5135,6 +5136,7 @@ class AppState extends ChangeNotifier {
         .collection('conversation_refs');
 
     return Stream<List<ConversationRecord>>.multi((controller) {
+      QuietFreezeTrace.add('chat source attached');
       final projectionByConversationId = <String, Map<String, dynamic>>{};
 
       final conversationSnapshots =
@@ -5178,12 +5180,14 @@ class AppState extends ChangeNotifier {
           }
         }
 
+        QuietFreezeTrace.add('chat list emitted count=${items.length}');
         controller.add(items);
       }
 
       final projectionsSubscription = projectionRef.snapshots().listen(
         (snapshot) async {
           hasProjectionSnapshot = true;
+          QuietFreezeTrace.add('refs snapshot count=${snapshot.docs.length} cache=${snapshot.metadata.isFromCache} pending=${snapshot.metadata.hasPendingWrites}');
 
           final nextProjections = <String, Map<String, dynamic>>{
             for (final doc in snapshot.docs) doc.id: doc.data(),
@@ -5219,6 +5223,10 @@ class AppState extends ChangeNotifier {
                 .snapshots()
                 .listen(
                   (conversationSnapshot) {
+                    final label = QuietFreezeTrace.conversation(conversationId);
+                    final data = conversationSnapshot.data();
+                    final blocked = data?['blockedByChildIds'];
+                    QuietFreezeTrace.add('$label conversation exists=${conversationSnapshot.exists} active=${data?['status'] == 'active'} blocked=${blocked is List && blocked.isNotEmpty} cache=${conversationSnapshot.metadata.isFromCache} pending=${conversationSnapshot.metadata.hasPendingWrites}');
                     if (!projectionByConversationId.containsKey(
                       conversationId,
                     )) {
@@ -5233,6 +5241,7 @@ class AppState extends ChangeNotifier {
                     emitCombinedState();
                   },
                   onError: (Object error, StackTrace stackTrace) {
+                    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} conversation error=${QuietFreezeTrace.errorCode(error)}');
                     controller.addError(error, stackTrace);
                   },
                 );
@@ -5243,11 +5252,13 @@ class AppState extends ChangeNotifier {
           emitCombinedState();
         },
         onError: (Object error, StackTrace stackTrace) {
+          QuietFreezeTrace.add('refs error=${QuietFreezeTrace.errorCode(error)}');
           controller.addError(error, stackTrace);
         },
       );
 
       controller.onCancel = () async {
+        QuietFreezeTrace.add('chat source cancelled');
         await projectionsSubscription.cancel();
 
         for (final subscription in conversationSubscriptions.values) {
@@ -6725,6 +6736,7 @@ class AppState extends ChangeNotifier {
   }) async {
     if (!hasActiveChildSession) return;
 
+    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} block requested');
     await friendshipsRef().doc(friendshipId).set({
       'blockedByChildIds': FieldValue.arrayUnion([activeChildId]),
       'blockedAtByChildId.$activeChildId': FieldValue.serverTimestamp(),
@@ -6733,6 +6745,7 @@ class AppState extends ChangeNotifier {
     await conversationsRef().doc(conversationId).set({
       'blockedByChildIds': FieldValue.arrayUnion([activeChildId]),
     }, SetOptions(merge: true));
+    QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} block saved');
   }
 
   Future<void> unblockFriendship({
@@ -6892,6 +6905,7 @@ class AppState extends ChangeNotifier {
     await prefs.setString('child_friend_code', childFriendCode);
 
     _childSession = session;
+    QuietFreezeTrace.add('child session linked');
     activeChildFriendCode = childFriendCode;
 
     notifyListeners();
@@ -6932,6 +6946,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> unlinkActiveChildDevice() async {
+    QuietFreezeTrace.add('device unlink requested');
     if (!hasActiveChildSession) {
       throw Exception('No active child session found.');
     }
@@ -21412,6 +21427,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       ),
                       const SizedBox(height: 12),
                       _homeConnectionCard(context, state),
+                      if (quietFreezeDiagnostics)
+                        TextButton(
+                          onPressed: () => QuietFreezeTrace.show(context),
+                          child: const Text('Quiet Freeze diagnostics — copy report'),
+                        ),
                       const SizedBox(height: 12),
                       if (!isNewChild)
                         BrandCard(
@@ -21593,6 +21613,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                             participants.length == 2 &&
                                             participants[0] != participants[1] &&
                                             participants.contains(viewerId);
+                                        if (quietFreezeDiagnostics) {
+                                          QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversation.id)} tile avatarEligible=$canShowAvatar paused=${conversation.blockedByChildIds.isNotEmpty}');
+                                        }
                                         final otherId = canShowAvatar
                                             ? participants.firstWhere((id) => id != viewerId)
                                             : null;
