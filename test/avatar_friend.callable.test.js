@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {initializeTestEnvironment} from '@firebase/rules-unit-testing';
 import {initializeApp, deleteApp} from 'firebase/app';
-import {getAuth, connectAuthEmulator, signInAnonymously} from 'firebase/auth';
+import {getAuth, connectAuthEmulator, signInAnonymously, signOut} from 'firebase/auth';
 import {getFunctions, connectFunctionsEmulator, httpsCallable} from 'firebase/functions';
 import {doc, setDoc, updateDoc, getDocFromServer, deleteDoc,
   getFirestore, connectFirestoreEmulator, onSnapshot, collection,
@@ -35,6 +35,8 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
     const blockerChanged = {...original, character: 'croft', colourway: 'earth'};
     const message = convo + '/messages/protected-smoke-message';
     const createdAt = Timestamp.now();
+    const codeA = 'AVATAR-SMOKE-A';
+    const codeB = 'AVATAR-SMOKE-B';
     const admin = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
     // withSecurityRulesDisabled resolves to void, not the callback result.
     // Capture the server snapshot before the temporary context is disposed.
@@ -77,19 +79,20 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       const db = getFirestore(app);
       const [firestoreHost, firestorePort] = host.split(':');
       connectFirestoreEmulator(db, firestoreHost, Number(firestorePort));
-      return {uid: auth.currentUser?.uid, db,
+      return {get uid() { return auth.currentUser?.uid; }, auth, db,
+        claim: httpsCallable(functions, 'claimChildAccessCode'),
         refresh: httpsCallable(functions, 'refreshFriendAvatarProjection')};
     }
     const rejectCode = (call, code) =>
       assert.rejects(call, (error) => error.code === 'functions/' + code);
-    function watch(actor, label, ownPath) {
+    function watch(actor, label, ownPath, stops = subscriptions) {
       const state = {};
       for (const [key, reference] of [
         ['conversation', doc(actor.db, convo)],
         ['avatar', doc(actor.db, view)],
         ['refs', collection(actor.db, ownPath + '/conversation_refs')],
       ]) {
-        subscriptions.push(onSnapshot(reference, {includeMetadataChanges: true},
+        stops.push(onSnapshot(reference, {includeMetadataChanges: true},
           (snap) => {
             if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
             state[key] = key === 'refs' ?
@@ -124,9 +127,17 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       const signedOut = await actor('avatar-smoke-signed-out', false);
       await admin(async (db) => {
         await setDoc(doc(db, a), {linkedAuthUid: childA.uid, linkedDevice: true,
-          name: 'Smoke A', avatarSelection: original});
+          name: 'Smoke A', parentId: 'avatar-smoke-parent-a', accessCode: codeA,
+          avatarSelection: original});
         await setDoc(doc(db, b), {linkedAuthUid: childB.uid, linkedDevice: true,
-          name: 'Smoke B', avatarSelection: blockerOriginal});
+          name: 'Smoke B', parentId: 'avatar-smoke-parent-b', accessCode: codeB,
+          avatarSelection: blockerOriginal});
+        await setDoc(doc(db, 'child_access_codes/' + codeA), {
+          parentId: 'avatar-smoke-parent-a', childId: 'avatar-smoke-a',
+        });
+        await setDoc(doc(db, 'child_access_codes/' + codeB), {
+          parentId: 'avatar-smoke-parent-b', childId: 'avatar-smoke-b',
+        });
         for (const p of [a, b]) {
           await setDoc(doc(db, ref(p)), {conversationId: cid, friendshipId: cid, createdAt});
         }
@@ -198,16 +209,79 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       t.diagnostic('PASS: both child avatar edits during block preserve chat access and frozen portraits');
       t.diagnostic('PASS: frozen avatar unchanged after both refresh calls');
 
-      await updateDoc(doc(childB.db, convo), {blockedByChildIds: []});
-      await eventually(() => matches(finalChoice, blockerChanged), 'automatic unblocking refresh');
+      // Model one browser switching accounts through the actual unlink and
+      // claim operations. Keep the other child's listeners alive until their
+      // own logout, and explicitly reattach after each authenticated claim.
+      // A profile unlink must not revoke the other child's conversation.
+      subscriptions.splice(0).forEach((stop) => stop());
+      const aStops = [];
+      const bStops = [];
+      const stopGroup = (group) => group.splice(0).forEach((stop) => stop());
+      const watchTracked = (actor, label, path, group) => {
+        const w = watch(actor, label, path, group);
+        subscriptions.push(...group);
+        return w;
+      };
+      const activeA = watchTracked(childA, 'sender-before-switch', a, aStops);
+      const activeB = watchTracked(childB, 'receiver-before-switch', b, bStops);
       await eventually(() => {
         checkListeners();
-        return [watchA, watchB].every((w) =>
+        return [activeA, activeB].every((w) => w.conversation && w.avatar && w.refs);
+      }, 'listeners ready before account switching');
+
+      stopGroup(bStops);
+      await updateDoc(doc(childB.db, b), {linkedAuthUid: null, linkedDevice: false});
+      await signOut(childB.auth);
+      await checkReadable(childA, a, latest);
+      t.diagnostic('PASS: receiver device unlink does not revoke sender access');
+
+      stopGroup(aStops);
+      await updateDoc(doc(childA.db, a), {linkedAuthUid: null, linkedDevice: false});
+      await signOut(childA.auth);
+      await signInAnonymously(childB.auth);
+      assert.equal((await childB.claim({accessCode: codeA})).data.childId, 'avatar-smoke-a');
+      const switchedA = watchTracked(childB, 'switched-sender', a, bStops);
+      await eventually(() => {
+        checkListeners();
+        return switchedA.conversation && switchedA.avatar && switchedA.refs;
+      }, 'sender chat after same-client relink');
+      await checkReadable(childB, a, latest);
+      t.diagnostic('PASS: sender sees frozen avatar after switching accounts');
+
+      stopGroup(bStops);
+      await updateDoc(doc(childB.db, a), {linkedAuthUid: null, linkedDevice: false});
+      await signOut(childB.auth);
+      await signInAnonymously(childB.auth);
+      assert.equal((await childB.claim({accessCode: codeB})).data.childId, 'avatar-smoke-b');
+      const switchedB = watchTracked(childB, 'switched-receiver', b, bStops);
+      await eventually(() => {
+        checkListeners();
+        return switchedB.conversation && switchedB.avatar && switchedB.refs;
+      }, 'receiver chat after same-client relink');
+      await checkReadable(childB, b, latest);
+      await saveChoice(childB, b, {...blockerChanged, accessory: 'scarf'});
+      await checkReadable(childB, b, latest);
+      t.diagnostic('PASS: receiver can edit avatar after relink without losing chat');
+
+      // Restore two authenticated actors for the existing resume assertions.
+      await signInAnonymously(childA.auth);
+      assert.equal((await childA.claim({accessCode: codeA})).data.childId, 'avatar-smoke-a');
+      const resumedA = watchTracked(childA, 'relinked-sender', a, aStops);
+      await checkReadable(childA, a, latest);
+      t.diagnostic('PASS: sender relink after blocked edit retains chat and frozen portrait');
+
+      await updateDoc(doc(childB.db, convo), {blockedByChildIds: []});
+      const finalBlockerChoice = {...blockerChanged, accessory: 'scarf'};
+      await eventually(() => matches(finalChoice, finalBlockerChoice), 'automatic unblocking refresh');
+      await eventually(() => {
+        checkListeners();
+        return [resumedA, switchedB].every((w) =>
           w.avatar?.selections?.['avatar-smoke-a']?.accessory === 'satchel' &&
-          w.avatar?.selections?.['avatar-smoke-b']?.character === 'croft');
+          w.avatar?.selections?.['avatar-smoke-b']?.character === 'croft' &&
+          w.avatar?.selections?.['avatar-smoke-b']?.accessory === 'scarf');
       }, 'both live portraits resume');
-      await checkReadable(childA, a, finalChoice, blockerChanged);
-      await checkReadable(childB, b, finalChoice, blockerChanged);
+      await checkReadable(childA, a, finalChoice, finalBlockerChoice);
+      await checkReadable(childB, b, finalChoice, finalBlockerChoice);
       // Revocation intentionally denies future avatar reads, so stop the
       // continuity watchers before testing that different permission state.
       subscriptions.splice(0).forEach((stop) => stop());
@@ -220,7 +294,8 @@ test('Avatar callable HTTP transport, authorisation and automatic freeze/resume 
       subscriptions.splice(0).forEach((stop) => stop());
       try {
         await admin(async (db) => {
-          for (const p of [message, ref(a), ref(b), convo, a, b, view]) {
+          for (const p of [message, ref(a), ref(b), convo, a, b, view,
+            'child_access_codes/' + codeA, 'child_access_codes/' + codeB]) {
             await deleteDoc(doc(db, p));
           }
         });
