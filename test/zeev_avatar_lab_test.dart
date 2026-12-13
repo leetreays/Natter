@@ -28,19 +28,27 @@ void main() {
   ) async {
     await tester.pumpWidget(const ZeevPrototypeApp());
 
+    // The footer's SelectableText can introduce its own Scrollable.
+    // Always drive the outer lab list, not a nested text scrollable.
+    final labList = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    ).first;
+
     final playful = find.byKey(const Key('zeev-expression-playful'));
-    await tester.scrollUntilVisible(playful, 150);
+    await tester.scrollUntilVisible(playful, 150, scrollable: labList);
     await tester.tap(playful);
     await tester.pump();
 
     final scarf = find.byKey(const Key('zeev-accessory-scarf'));
-    await tester.scrollUntilVisible(scarf, 150);
+    await tester.scrollUntilVisible(scarf, 150, scrollable: labList);
     await tester.tap(scarf);
     await tester.pump();
 
     await tester.scrollUntilVisible(
       find.byKey(const Key('zeev-state-key')),
       150,
+      scrollable: labList,
     );
     expect(find.text('zeev_v3_blue_playful_scarf'), findsOneWidget);
     expect(find.byType(AnimatedSwitcher), findsNothing);
@@ -48,17 +56,19 @@ void main() {
     // The live state key is the reliable assertion while the scrollable
     // preview may be offscreen and lazily removed from the widget tree.
     final cheeky = find.byKey(const Key('zeev-expression-cheeky'));
-    await tester.scrollUntilVisible(cheeky, 150);
+    // Return towards the expression controls after inspecting the footer.
+    await tester.scrollUntilVisible(cheeky, -150, scrollable: labList);
     await tester.tap(cheeky);
     await tester.pump();
 
     final satchel = find.byKey(const Key('zeev-accessory-satchel'));
-    await tester.scrollUntilVisible(satchel, 150);
+    await tester.scrollUntilVisible(satchel, 150, scrollable: labList);
     await tester.tap(satchel);
     await tester.pump();
     await tester.scrollUntilVisible(
       find.byKey(const Key('zeev-state-key')),
       150,
+      scrollable: labList,
     );
     expect(find.text('zeev_v3_blue_cheeky_satchel'), findsOneWidget);
   });
