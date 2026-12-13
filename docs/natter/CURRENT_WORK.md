@@ -2,6 +2,15 @@
 
 **Last updated:** 13 December 2026
 
+## Current checkpoint — Welcome character integration V1 (awaiting verification)
+
+- Optional character invitation inserted between sealing three promises and the existing welcome ceremony. Reuses the approved five-step account editor. "Maybe later" preserves any existing selection; closing the creator returns to the invitation.
+- New account-owned welcomeRiteStage checkpoints: promises, character, ceremony. Character save and stage advancement are atomic; skipping advances only the stage. Final Enter Natter atomically records completion and clears the pending marker. No change to existing completed accounts or normal avatar editing. Unmarked remembered legacy accounts keep previous Chats routing. A newly linked incomplete profile starts the new flow; unfinished draft selections inside the editor are not persisted until confirmation.
+- Remembered startup uses the existing child profile read for progress; pending cached progress requests fresh confirmation when possible. Welcome routes are bound to their initiating session. Review refresh/relink and browser history behavior on real devices; no claim that these are already verified.
+- New tests: test/welcome_rite_progress_test.dart (stage decoding/validation); test/welcome_rite.rules.test.js (existing rules compatibility and cross-child isolation using local emulator). Run alongside test/avatar_account_flow_test.dart and a clean Flutter build. All are awaiting execution for this checkpoint.
+- Use fresh disposable linked test child accounts for create/skip/resume checks. Do not reset existing children or modify their profile flags to force onboarding. No rules or Cloud Functions changes; no Firebase deployment required for this V1.
+- Existing ceremony visuals retained intentionally. Next after acceptance: ceremony design refinement incorporating saved identity and promises, then release gate in UX_REFINEMENT_REGISTER.md. No merge to main or online release yet.
+
 ## Current checkpoint — Quiet Freeze Recovery V2 accepted
 
 This checkpoint supersedes the historical Brim/Zeev work notes below.
