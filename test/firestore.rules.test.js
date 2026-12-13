@@ -281,6 +281,14 @@ before(async () => {
 
 beforeEach(async () => {
   await testEnvironment.clearFirestore();
+  // Admit even the unrelated fixture actors here so the original tests
+  // continue exercising the underlying per-resource permissions.
+  await testEnvironment.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'founder_test_access/approved'), {
+      uids: ["child-a-auth","parent-a","child-b-auth","parent-b","child-c-auth","parent-c","parent-d","unrelated-anonymous-auth","unrelated-auth","child-a-new-auth","attacker-auth","new-child-d-auth","signed-in-auth"],
+    });
+  });
   await seedConversation();
 });
 
