@@ -2,8 +2,19 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Temporary founder-only development release. This is intentionally
+    // fail-closed: a missing or malformed approval record grants no access.
+    // The Firebase console/Admin SDK is the only way to manage the list.
     function signedIn() {
-      return request.auth != null;
+      let approval = /databases/$(database)/documents/founder_test_access/approved;
+      return request.auth != null
+        && exists(approval)
+        && get(approval).data.uids is list
+        && request.auth.uid in get(approval).data.uids;
+    }
+
+    match /founder_test_access/{document=**} {
+      allow read, write: if false;
     }
 
     function isParent(parentId) {
