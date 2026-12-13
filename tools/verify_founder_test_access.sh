@@ -10,7 +10,9 @@ run() {
     echo "PASS"
   else
     echo "FAILED — last 45 lines of $log"
-    tail -n 45 "$log"
+    tail -n 30 "$log"
+    printf '\nFailed test names (if any):\n'
+    grep -E '^[[:space:]]*not ok [0-9]+ - ' "$log" | tail -n 15 || true
     exit 1
   fi
 }
