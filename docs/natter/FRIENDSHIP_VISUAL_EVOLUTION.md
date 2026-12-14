@@ -32,6 +32,10 @@ Keep stage imagery distinct from events. Existing registry event types: friendsh
 4. Refresh child Friendship Journey using existing child design primitives. Separate current relationship presentation from historical meaningful events; derive current stage consistently with Chats from an authorized conversation source rather than latest event. Handle loading/missing/error/legacy moments distinctly, without implying a reset. Verify navigation and privacy before reusing authorized friend portrait/frozen fallback. Add focused tests for non-stage latest event, consistent stage mapping, missing legacy fields and empty/error states. Any deeper progression-model redesign deferred.
 5. Founder acceptance and small online integration checkpoint. Keep P1 offline/pending/rejection reliability work visible; do not displace safeguarding/public-launch gates.
 
+### 14 December — founder Icon Lab V1 feedback and V2 proposal
+
+Founder reviewed the working Codespaces HTML lab and selected 24 logical px for Chats icons. Chats and conversation header should use almost identical artwork to the Journey, with the magic turned down just a little. Preserve the five botanical silhouettes and overall palette; avoid inventing another icon family. V2 standalone preview reuses the same five provisional crops, defaults Chats and header to 24 px, and uses a compact-only saturation/contrast/brightness treatment (80% on the lab's comparison slider, not a relationship score). Journey uses original artwork unchanged. Artwork comparison shows both treatments at 24 px. Browser checks at 390 px viewport confirmed five compact icons, identical 24 px header treatment, unfiltered 108 px Journey hero, working comparison/reset and image loading; founder visual approval pending. The lab is a local HTML artifact, not committed app assets. Final transparent icons and Flutter integration remain outstanding.
+
 ### Current checkpoint
 
-Source audit complete; next deliverable proposed is a five-stage concept sheet for founder review. No assets or code implemented yet.
+Source audit and botanical concepts complete; founder has reviewed V1 in context and selected 24 px Chats size. Next: review V2 compact vs Journey treatment, then refine/export final transparent assets before Flutter integration. No application code changed.
