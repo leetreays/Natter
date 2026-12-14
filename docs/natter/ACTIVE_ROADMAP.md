@@ -4,9 +4,13 @@
 
 This is a prioritisation document, not a release commitment.
 
-## Current delivery sequence — 13 December 2026
+## Current delivery sequence — 14 December 2026
 
-**Next:** Optional character creation and personalised welcoming ceremony accepted (10/10 and 7/7 on 13 December 2026). Freeze feature scope and begin the Identity & Belonging online test release review. Run release gates and obtain approval before merging into main (GitHub Pages auto-deploys on main pushes). Public launch remains a separate decision.
+**Completed:** Identity & Belonging (PR #18) merged and deployed to GitHub Pages on 13 December; founder confirmed latest features online. All six characters, 162 variants, optional character creation and personalised ceremony accepted; 391 automated checks and 14/14 whole-app acceptance recorded. Development remains fictional-data only; public launch remains a separate decision.
+
+**Proposed next visual workstream — Friendship Journey: Visual Evolution (DX-07).** Founder screenshots on 14 December identify two connected issues: legacy emoji-style friendship icons clash with bespoke characters on Chats, and the child Friendship Journey retains older blue backgrounds/cards/path styling. Treat UX-25 and UX-26 together as high child-facing visual priority (P2 polish/design, not a reliability blocker). Suggested sequence: inventory current stage/milestone mappings; design a bespoke growth-themed Natter icon family and approve at chat-list/timeline sizes; refresh child Journey using established night-sky/aurora, glass surfaces, navigation and typography; reuse icons wherever relevant, including parent surfaces after checking consistency. Keep current relationship logic, privacy and historical data intact; verify apparent stage/label mismatch separately rather than assume a defect. No competitive progression or message-volume rewards. Approve concepts before implementing; smaller online integration checkpoint after acceptance.
+
+**Parallel reliability priority:** Offline/pending and rejected delivery (UX-02/03, issue #17), plus offline/loading verification (UX-24), remain P1 and should not be displaced by cosmetic work. Graduation and Kindness Engine remain separate larger product workstreams.
 
 **Refinement register:** [UX_REFINEMENT_REGISTER.md](UX_REFINEMENT_REGISTER.md) consolidates historical deferred UI/UX items, verification checks, accepted work and release gates. Maintain stable IDs and status; review before every release. Offline/pending delivery issue #17 remains a priority after avatar work. The previous sequence below is historical.
 
