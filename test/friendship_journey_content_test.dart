@@ -75,6 +75,34 @@ void main() {
     expect(find.text('Growing friendship'), findsOneWidget);
   });
 
+  testWidgets('timeline symbols are vertically centred on cards of different heights',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(preview(moments: const [
+      FriendshipJourneyMoment(type: 'first_repair_moment',
+        title: 'First repair moment',
+        description: 'This friendship started to repair after a difficult moment. '
+          'Taking time to listen and reconnect can help both friends.'),
+      FriendshipJourneyMoment(type: 'consistent_kindness',
+        title: 'Consistent kindness', description: 'A kind moment.'),
+      FriendshipJourneyMoment(type: 'reconnected_friendship',
+        title: 'Friendship reconnected', description: ''),
+    ]));
+    final cards = find.byKey(const ValueKey('journey-moment-card'));
+    expect(cards, findsNWidgets(3));
+    final symbols = [
+      Icons.healing_rounded, Icons.favorite_rounded, Icons.link_rounded,
+    ];
+    for (var i = 0; i < symbols.length; i++) {
+      expect(tester.getCenter(find.byIcon(symbols[i])).dy,
+          closeTo(tester.getCenter(cards.at(i)).dy, 0.5));
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('five full stage symbols fit a narrow child screen', (tester) async {
     tester.view.physicalSize = const Size(320, 850);
     tester.view.devicePixelRatio = 1;
