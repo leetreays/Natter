@@ -16,6 +16,7 @@ import 'widgets/natter_code_input.dart';
 import 'journey/journey_guidance_session.dart';
 import 'friendship_moment_notice.dart';
 import 'friendship/friendship_stage_icon.dart';
+import 'friendship/friendship_journey_content.dart';
 import 'navigation/natter_history_router.dart';
 import 'family/family_message_repository.dart';
 import 'avatar/own_avatar_identity.dart';
@@ -22200,314 +22201,225 @@ class _FriendshipQuestCard extends StatelessWidget {
   }
 }
 
-class FriendshipJourneyScreen extends StatelessWidget {
-  final String friendshipId;
-  final String friendName;
-
+class FriendshipJourneyScreen extends StatefulWidget {
   const FriendshipJourneyScreen({
     super.key,
     required this.friendshipId,
     required this.friendName,
+    required this.conversationId,
+    required this.viewerChildId,
+    required this.viewerParentId,
+    required this.viewerAuthUid,
   });
 
-  String stageEmoji(String stage) {
-    switch (stage) {
-      case 'seedling':
-        return '🌰';
-      case 'growing':
-        return '🌱';
-      case 'strong':
-        return '🌿';
-      case 'trusted':
-        return '⭐';
-      case 'flourishing':
-        return '✨';
-      default:
-        return '🌰';
-    }
+  final String friendshipId;
+  final String friendName;
+  final String conversationId;
+  final String viewerChildId;
+  final String viewerParentId;
+  final String viewerAuthUid;
+
+  @override
+  State<FriendshipJourneyScreen> createState() => _FriendshipJourneyScreenState();
+}
+
+class _FriendshipJourneyScreenState extends State<FriendshipJourneyScreen> {
+  AppState? _owner;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _conversation;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _history;
+  late final Stream<User?> _authChanges;
+
+  @override
+  void initState() {
+    super.initState();
+    _authChanges = FirebaseAuth.instance.authStateChanges();
   }
 
-  String stageTitle(String stage) {
-    switch (stage) {
-      case 'seedling':
-        return 'Seedling Friendship';
-      case 'growing':
-        return 'Growing Friendship';
-      case 'strong':
-        return 'Strong Friendship';
-      case 'trusted':
-        return 'Trusted Friendship';
-      case 'flourishing':
-        return 'Flourishing Friendship';
-      default:
-        return 'Seedling Friendship';
-    }
+  bool _currentSession(AppState state) =>
+      state.activeChildId == widget.viewerChildId &&
+      state.activeParentId == widget.viewerParentId &&
+      FirebaseAuth.instance.currentUser?.uid == widget.viewerAuthUid &&
+      widget.viewerAuthUid != widget.viewerParentId;
+
+  void _bind(AppState state) {
+    if (identical(_owner, state) && _conversation != null) return;
+    _owner = state;
+    _conversation = state.conversationsRef().doc(widget.conversationId)
+        .snapshots(includeMetadataChanges: true);
+    _history = state.friendshipsRef().doc(widget.friendshipId)
+        .collection('friendship_moments')
+        .orderBy('createdAt', descending: true)
+        .snapshots(includeMetadataChanges: true);
   }
 
-  String momentDate(dynamic value) {
-    if (value is Timestamp) {
-      final date = value.toDate();
+  Widget _message(String message) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(28),
+      child: Text(message, textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: Colors.white70, fontSize: 15, height: 1.4,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ),
+  );
 
-      const months = [
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      ];
-
-      return '${date.day} ${months[date.month - 1]} ${date.year}';
-    }
-
-    return '';
-  }
-
-  Widget _pathLine() {
-    return Container(
-      width: 16,
-      height: 2,
-      color: Colors.white.withOpacity(0.16),
+  Widget _portrait(AppState state, String otherId, bool sharingPaused) {
+    final name = widget.friendName.trim();
+    final fallback = Center(child: Text(
+      name.isEmpty ? '?' : name[0].toUpperCase(),
+      style: const TextStyle(
+        color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900,
+      ),
+    ));
+    final viewer = state.ownAvatarSource;
+    if (viewer == null || !viewer.isCurrent ||
+        viewer.authUid != widget.viewerAuthUid) return fallback;
+    return NatterFriendAvatarPortrait(
+      key: ValueKey((widget.conversationId, viewer.authUid,
+          widget.viewerChildId, otherId)),
+      conversationId: widget.conversationId,
+      viewer: viewer,
+      viewerChildId: widget.viewerChildId,
+      friendChildId: otherId,
+      sharingPaused: sharingPaused,
+      fallback: fallback,
     );
   }
 
-  Widget _pathStage(String emoji, bool active, {bool unlocked = true}) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        boxShadow: active
-            ? [
-                BoxShadow(
-                  color: NatterBrand.green.withOpacity(0.35),
-                  blurRadius: 16,
-                  spreadRadius: 2,
-                ),
-              ]
-            : [],
-      ),
-      child: Opacity(
-        opacity: unlocked || active ? 1 : 0.38,
-        child: Text(emoji, style: TextStyle(fontSize: active ? 34 : 26)),
-      ),
+  Widget _journey(AppState state) {
+    if (!_currentSession(state) || widget.friendshipId.isEmpty ||
+        widget.conversationId.isEmpty) {
+      return _message('This friendship is unavailable right now.');
+    }
+    _bind(state);
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _conversation,
+      builder: (context, snapshot) {
+        if (!_currentSession(state) || snapshot.hasError) {
+          return _message('This friendship is unavailable right now.');
+        }
+        final document = snapshot.data;
+        if (document == null || snapshot.connectionState == ConnectionState.waiting ||
+            document.metadata.isFromCache || document.metadata.hasPendingWrites) {
+          return _message('Getting your friendship ready…');
+        }
+        final data = document.data();
+        // Never subscribe to the history or show a portrait based on a
+        // historic milestone, cached conversation, or unrelated friendship ID.
+        if (data == null || !document.exists ||
+            data['friendshipId'] != widget.friendshipId ||
+            data['status'] != 'active') {
+          return _message('This friendship is unavailable right now.');
+        }
+        final children = data['participantChildIds'];
+        final parents = data['participantParentIds'];
+        if (children is! List || parents is! List ||
+            children.length != 2 || parents.length != 2 ||
+            children.any((value) => value is! String || value.isEmpty) ||
+            parents.any((value) => value is! String || value.isEmpty) ||
+            children[0] == children[1]) {
+          return _message('This friendship is unavailable right now.');
+        }
+        final index = children.indexOf(widget.viewerChildId);
+        if (index < 0 || parents[index] != widget.viewerParentId) {
+          return _message('This friendship is unavailable right now.');
+        }
+        final otherId = children[1 - index] as String;
+        final blocked = data['blockedByChildIds'];
+        final sharingPaused = blocked is List ? blocked.isNotEmpty : blocked != null;
+        final health = data['friendshipHealth'] ?? 0;
+        final repair = data['repairMomentum'] ?? 0;
+        if (health is! num || !health.isFinite || repair is! num || !repair.isFinite) {
+          return _message('This friendship is unavailable right now.');
+        }
+        // Same current-stage calculation as Chats and the conversation header.
+        final stage = state.friendshipHealthBand(
+          friendshipHealth: health, repairMomentum: repair,
+        );
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: _history,
+          builder: (context, history) {
+            if (!_currentSession(state)) {
+              return _message('This friendship is unavailable right now.');
+            }
+            final result = history.data;
+            final confirmed = !history.hasError && result != null &&
+                history.connectionState != ConnectionState.waiting &&
+                !result.metadata.isFromCache && !result.metadata.hasPendingWrites;
+            final moments = <FriendshipJourneyMoment>[];
+            if (confirmed && result != null) {
+              for (final doc in result.docs) {
+                final item = doc.data();
+                final date = item['createdAt'];
+                moments.add(FriendshipJourneyMoment(
+                  type: (item['type'] ?? doc.id).toString(),
+                  title: (item['title'] ?? 'Friendship moment').toString(),
+                  description: (item['description'] ?? '').toString(),
+                  date: date is Timestamp ? date.toDate() : null,
+                ));
+              }
+            }
+            return FriendshipJourneyContent(
+              friendName: widget.friendName,
+              currentStage: stage,
+              portrait: _portrait(state, otherId, sharingPaused),
+              moments: moments,
+              historyStatus: history.hasError
+                  ? FriendshipJourneyHistoryStatus.unavailable
+                  : confirmed
+                      ? FriendshipJourneyHistoryStatus.ready
+                      : FriendshipJourneyHistoryStatus.loading,
+            );
+          },
+        );
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
-
-    return ParentBrandScaffold(
-      appBar: AppBar(
-        title: Text(
-          '$friendName Journey',
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w900,
+    return Stack(
+      children: [
+        const Positioned.fill(child: NatterChildBackground()),
+        Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            leading: IconButton(
+              tooltip: 'Back',
+              icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+              onPressed: () => Navigator.pop(context),
+            ),
+            title: const Text('Friendship Journey', style: TextStyle(
+              color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900,
+            )),
+            centerTitle: true,
           ),
-        ),
-      ),
-      child: StreamBuilder<List<Map<String, dynamic>>>(
-        stream: state.friendshipMomentsStream(friendshipId: friendshipId),
-        builder: (context, snapshot) {
-          final moments = snapshot.data ?? [];
-
-          if (moments.isEmpty) {
-            return const Center(
-              child: Text(
-                'No friendship moments yet.',
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontWeight: FontWeight.w700,
+          body: SafeArea(
+            top: false,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 600),
+                child: StreamBuilder<User?>(
+                  stream: _authChanges,
+                  initialData: FirebaseAuth.instance.currentUser,
+                  builder: (context, auth) {
+                    if (auth.data?.uid != widget.viewerAuthUid) {
+                      return _message('This friendship is unavailable right now.');
+                    }
+                    return _journey(state);
+                  },
                 ),
               ),
-            );
-          }
-
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: moments.length + 1,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                final latest = moments.first;
-                final currentStage = (latest['toStage'] ?? 'seedling')
-                    .toString();
-
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 24),
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF21345C),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: Colors.white.withOpacity(0.08)),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        'Friendship Path',
-                        style: TextStyle(
-                          color: Colors.white.withOpacity(0.72),
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12,
-                        ),
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          _pathStage(
-                            '🌰',
-                            currentStage == 'seedling',
-                            unlocked: true,
-                          ),
-                          _pathLine(),
-                          _pathStage(
-                            '🌱',
-                            currentStage == 'growing',
-                            unlocked: currentStage != 'seedling',
-                          ),
-                          _pathLine(),
-                          _pathStage(
-                            '🌿',
-                            currentStage == 'strong',
-                            unlocked:
-                                currentStage == 'strong' ||
-                                currentStage == 'trusted' ||
-                                currentStage == 'flourishing',
-                          ),
-                          _pathLine(),
-                          _pathStage(
-                            '⭐',
-                            currentStage == 'trusted',
-                            unlocked:
-                                currentStage == 'trusted' ||
-                                currentStage == 'flourishing',
-                          ),
-                          _pathLine(),
-                          _pathStage(
-                            '✨',
-                            currentStage == 'flourishing',
-                            unlocked: currentStage == 'flourishing',
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              }
-
-              final momentIndex = index - 1;
-              final moment = moments[momentIndex];
-              final title = (moment['title'] ?? 'Friendship Moment').toString();
-              final description = (moment['description'] ?? '').toString();
-              final fromStage = (moment['fromStage'] ?? '').toString();
-              final toStage = (moment['toStage'] ?? '').toString();
-              final dateText = momentDate(moment['createdAt']);
-              final isLast = momentIndex == moments.length - 1;
-              final isCurrent = momentIndex == 0;
-
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Column(
-                      children: [
-                        Text(
-                          stageEmoji(toStage),
-                          style: const TextStyle(fontSize: 28),
-                        ),
-                        Container(
-                          width: 3,
-                          height: isLast ? 0 : 90,
-                          color: Colors.white.withOpacity(0.12),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF243F6B),
-                          borderRadius: BorderRadius.circular(24),
-                          border: Border.all(
-                            color: isCurrent
-                                ? NatterBrand.green.withOpacity(0.55)
-                                : NatterBrand.green.withOpacity(0.18),
-                            width: isCurrent ? 1.6 : 1,
-                          ),
-                          boxShadow: isCurrent
-                              ? [
-                                  BoxShadow(
-                                    color: NatterBrand.green.withOpacity(0.24),
-                                    blurRadius: 22,
-                                    spreadRadius: 2,
-                                  ),
-                                ]
-                              : [],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              title,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'A new friendship level was reached',
-                              style: TextStyle(
-                                color: Colors.white.withOpacity(0.65),
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            if (dateText.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                dateText,
-                                style: TextStyle(
-                                  color: Colors.white.withOpacity(0.52),
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                            if (description.isNotEmpty) ...[
-                              const SizedBox(height: 10),
-                              Text(
-                                description,
-                                style: TextStyle(
-                                  color: Colors.white.withOpacity(0.82),
-                                  height: 1.35,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          );
-        },
-      ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -24292,12 +24204,20 @@ class _ChatScreenState extends State<ChatScreen> {
                     const SizedBox(height: 4),
                     GestureDetector(
                       onTap: () {
+                        final childId = state.activeChildId;
+                        final parentId = state.activeParentId;
+                        final uid = FirebaseAuth.instance.currentUser?.uid;
+                        if (childId == null || parentId == null || uid == null) return;
                         Navigator.push(
                           context,
                           calmRoute(
                             FriendshipJourneyScreen(
                               friendshipId: widget.friendshipId,
                               friendName: widget.contactName,
+                              conversationId: widget.conversationId,
+                              viewerChildId: childId,
+                              viewerParentId: parentId,
+                              viewerAuthUid: uid,
                             ),
                           ),
                         );
