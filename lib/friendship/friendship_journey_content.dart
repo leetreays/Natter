@@ -232,17 +232,31 @@ class FriendshipJourneyContent extends StatelessWidget {
     );
   }
 
-  Widget _moment(FriendshipJourneyMoment moment, bool last) {
+  Widget _moment(
+    FriendshipJourneyMoment moment, {
+    required bool first,
+    required bool last,
+  }) {
     final icon = friendshipJourneyMomentIcon(moment.type);
     final accent = icon == Icons.favorite_rounded || icon == Icons.healing_rounded
         ? _pink
         : icon == Icons.link_rounded || icon == Icons.shield_rounded ||
               icon == Icons.calendar_today_rounded ? _blue : _green;
+    Widget connector(bool visible) => Center(
+      child: Container(
+        width: 1,
+        color: visible
+            ? Colors.white.withValues(alpha: 0.12)
+            : Colors.transparent,
+      ),
+    );
+
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(width: 38, child: Column(children: [
+            Expanded(child: connector(!first)),
             Container(
               width: 36, height: 36,
               decoration: BoxDecoration(
@@ -252,14 +266,14 @@ class FriendshipJourneyContent extends StatelessWidget {
               ),
               child: Icon(icon, size: 18, color: accent),
             ),
-            if (!last) Expanded(child: Center(
-              child: Container(width: 1, color: Colors.white.withValues(alpha: 0.12)),
-            )),
+            Expanded(child: connector(!last)),
+            if (!last) SizedBox(height: 12, child: connector(true)),
           ])),
           const SizedBox(width: 10),
           Expanded(child: Padding(
             padding: EdgeInsets.only(bottom: last ? 0 : 12),
             child: Container(
+              key: const ValueKey('journey-moment-card'),
               padding: const EdgeInsets.all(16),
               decoration: _glass(),
               child: Column(
@@ -327,7 +341,11 @@ class FriendshipJourneyContent extends StatelessWidget {
         );
         if (hasMoments) {
           final i = index - 3;
-          return _moment(moments[i], i == moments.length - 1);
+          return _moment(
+            moments[i],
+            first: i == 0,
+            last: i == moments.length - 1,
+          );
         }
         switch (historyStatus) {
           case FriendshipJourneyHistoryStatus.loading:
