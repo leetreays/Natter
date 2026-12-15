@@ -15,6 +15,7 @@ import 'utils/participant_parent_mapping.dart';
 import 'widgets/natter_code_input.dart';
 import 'journey/journey_guidance_session.dart';
 import 'friendship_moment_notice.dart';
+import 'friendship/friendship_stage_icon.dart';
 import 'navigation/natter_history_router.dart';
 import 'family/family_message_repository.dart';
 import 'avatar/own_avatar_identity.dart';
@@ -19212,6 +19213,7 @@ class NatterChildChatTile extends StatefulWidget {
     required this.onTap,
     this.lastMessageTime,
     this.avatar,
+    this.friendshipStage,
     this.hasFriendshipMoment = false,
     this.isHomeConnection = false,
   });
@@ -19219,6 +19221,7 @@ class NatterChildChatTile extends StatefulWidget {
   final String name;
   final String preview;
   final String stageEmoji;
+  final String? friendshipStage;
   final int unreadCount;
   final bool hasUnread;
   final bool isBlocked;
@@ -19599,12 +19602,14 @@ class _NatterChildChatTileState extends State<NatterChildChatTile> {
                                               ],
                                             ),
                                             alignment: Alignment.center,
-                                            child: Text(
-                                              widget.stageEmoji,
-                                              style: const TextStyle(
-                                                fontSize: 16,
-                                              ),
-                                            ),
+                                            child: widget.friendshipStage == null
+                                                ? Text(
+                                                    widget.stageEmoji,
+                                                    style: const TextStyle(fontSize: 16),
+                                                  )
+                                                : NatterFriendshipStageIcon(
+                                                    stage: widget.friendshipStage!,
+                                                  ),
                                           ),
                                         ],
                                       ),
@@ -21889,6 +21894,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                           stageEmoji: friendshipEmoji(
                                             friendshipBand,
                                           ),
+                                          friendshipStage: friendshipBand,
                                           unreadCount: unreadCount,
                                           hasUnread: hasUnread,
                                           isBlocked: isBlocked,
@@ -24313,12 +24319,21 @@ class _ChatScreenState extends State<ChatScreen> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              '${friendshipEmoji(band)} ${friendshipLabel(band)}',
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.82),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
+                            NatterFriendshipStageIcon(
+                              stage: band,
+                              excludeFromSemantics: true,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                friendshipLabel(band),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.82),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 2),
