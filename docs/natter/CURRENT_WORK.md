@@ -1,8 +1,12 @@
 # Natter — Current Work
 
-**Last updated:** 13 December 2026
+**Last updated:** 17 December 2026
 
-## Current checkpoint — Identity & Belonging online development release completed
+## Current checkpoint — Friendship & Connection online development release preparation
+
+- 17 December: compact V3 5/5, child Journey 8/8, centred timeline visual approval and Meaningful Moments V1 6/6 (five live preview checks plus actual-asset comparison for repair/kindness) accepted by founder. Freeze creative scope. Remaining local asset and event integration files must be explicitly committed and pushed. One Flutter regression suite and release build against final candidate; review web-only PR before merge. Current main recovery ref fff0aaa1675e009637df80d5a6b6cb908fe16ffe adds only standalone V1 HTML lab since Identity & Belonging. No Firebase changes, public launch, UID administration or new dependency upgrades. Fictional data only; public endpoints and residual security risks remain. Next strategic review: age-adaptive design, with offline/pending messaging reliability retained as P1. See FRIENDSHIP_VISUAL_EVOLUTION.md and ACTIVE_ROADMAP.md.
+
+## Previous checkpoint — Identity & Belonging online development release completed
 
 - 13 December 2026: founder explicitly approved integration; PR #18 merged to main at e09e37cb7ca6bbfc3e87e46de7f1bab9f326eac5. GitHub Actions run 49159022191 completed successfully, both build and deploy jobs successful. Founder confirmed latest developments are present in the online Natter app. Integration milestone complete; no additional post-deployment functional smoke-test results supplied yet. Earlier 391 automated and 14/14 whole-app acceptance results remain recorded for the accepted candidate. No Firebase deployment, account migration, UID restriction or new dependency changes. Archive branch preserves the tested optional founder gate. Public Pages and backend remain reachable; synthetic data only, no external families, outstanding security and safeguarding work is required before public launch. Previous main recovery point 4553755dcbe0e8802ded4528537d05334815220d. New development branch development/next-cycle starts from the deployed main commit; this documentation update is deliberately not pushed to main to avoid a redundant Pages deployment. Next: short optional live functional smoke check, then review UX_REFINEMENT_REGISTER.md and ACTIVE_ROADMAP.md before choosing next feature. Prefer smaller regular web-only integration checkpoints when appropriate.
 
