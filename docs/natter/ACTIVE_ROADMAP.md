@@ -14,6 +14,25 @@ This is a prioritisation document, not a release commitment.
 
 **Refinement register:** [UX_REFINEMENT_REGISTER.md](UX_REFINEMENT_REGISTER.md) consolidates historical deferred UI/UX items, verification checks, accepted work and release gates. Maintain stable IDs and status; review before every release. Offline/pending delivery issue #17 remains a priority after avatar work. The previous sequence below is historical.
 
+## 17 December 2026 — proposed strategic review: age-adaptive Natter
+
+Founder raised the risk of a later first smartphone and an older entry audience after the government's Hope for Britain plan. High strategic priority, not a new feature implementation or confirmed change of minimum age. Complete the current visual release checkpoint first; avoid discarding approved artwork or creating separate apps.
+
+Evidence as of 17 December:
+- Hope for Britain, printed p.126 (PDF page index 127): consultation on guidance against smartphones for primary-age and younger children; new screen-use guidance expected January 2027. Not an enacted ownership ban. https://assets.publishing.service.gov.uk/media/6b23ea91151adcdc01d0ca17/Hope_for_Britain.pdf
+- Regulations laid 8 December, scheduled 26 May 2027: minimum social media account age 16 for in-scope services. Government distinguishes messaging as an exempt primary function under these specific restrictions; further stranger-contact restrictions expected by May 2027. Natter's precise classification and wider duties need qualified review, not assumed exemption. https://www.gov.uk/government/publications/raising-the-age-of-access-to-social-media-explanatory-memorandum/raising-the-age-of-access-to-social-media-explanatory-memorandum
+- Ofcom, 21 May 2026: smartphone ownership 56% at age 10 and 83% at 11. This is a baseline, not a forecast of future uptake or Natter demand. https://www.ofcom.org.uk/online-safety/protecting-children/younger-phone-owners-the-rise-of-ai-and-consumption-over-creation-our-latest-look-at-uk-childrens-media-lives
+
+Proposed design/product hypotheses for founder review:
+- Position around readiness for independent digital communication rather than an assumed age of first phone. Explore 11–14 as a primary audience hypothesis, with younger children on appropriate family-approved devices and older teens as potential secondary audiences; not launch eligibility commitments.
+- Keep Natter's brand, six optional characters, botanical metaphors, calm environment and approved Meaningful Moments. Aim for warm but not juvenile. Explore a more restrained presentation option (initials/abstract identity, quieter glow, less mascot prominence, age-respectful language). One identity/data model and shared design tokens/components; no forced theme change at a birthday, no maturity inference from visual preference, no reduced safeguarding because a child selects a mature look.
+- Review responsive home tablet/browser usability as an alternative to requiring personal smartphone ownership, in accordance with family and future official guidance, not to circumvent restrictions.
+- Reconsider Digital Rite of Passage/graduation as a gradual development of independence, not an incentive to obtain a smartphone, reach a message target, or move onto restricted social media. Audit Daily Sparks, invitations, notifications and relationship signals for pressure or compulsive engagement.
+- Before further investment in elaborate age-specific features, validate with age-appropriate, safeguarded research involving parents and young people across primary-to-secondary transition and early teens, subject to consent/privacy and safe research setup. No real family accounts until existing security, legal and safeguarding gates are met. Assess peer-network adoption and alternatives; do not assume policy creates demand.
+- Prioritise an early scoped regulatory/product-risk review (Online Safety Act, Children's Code, privacy, contact verification, stranger risk, age assurance as applicable), keep monitoring January guidance and May regulations, and preserve no-public-feeds/no-engagement-metrics/no-stranger-discovery principle. No public compliance claims. Existing technical security and reliability work remains essential.
+
+Next design gate: review representative Chats, onboarding/coaching and Journey screens through the eyes of a Year 7/8 pupil; ask whether each feels age-respectful without stripping Natter of warmth. No aesthetic or target-age pivot authorised yet.
+
 ## Historical delivery sequence — 11 November 2026
 
 **Recently completed:** Family Connections V1 and parent family-card polish (PRs #14–15); smoother child messaging and stable chat rendering (PR #16).
