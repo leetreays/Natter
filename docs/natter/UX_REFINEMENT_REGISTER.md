@@ -1,6 +1,6 @@
 # Natter — UI/UX refinement register
 
-**Checkpoint:** 13 December 2026  
+**Checkpoint:** 14 December 2026  
 **Purpose:** A durable, living register for small improvements, deferred experience work and release checks. This complements ACTIVE_ROADMAP.md; it does not replace the strategic roadmap.
 
 ## Evidence and status
@@ -41,6 +41,8 @@ Compiled from the current conversation, retrieved excerpts/summaries from earlie
 | UX-22 | Avatar integration | Confirm simultaneous approved-friend live portrait update, and freeze/resume from independent authenticated devices; single-device and emulator checks already accepted. | Open | P1 | 10–13 Dec |
 | UX-23 | Friendship moments | Verify genuine milestone appears persistently, sparkles/indicator clear on the intended child's acknowledgement, independent acknowledgements work. Do not recreate the implemented feature. | Verify | P2 | 3 Nov |
 | UX-24 | Offline/loading | Review first-load and reconnect states following server-confirmed membership gating; never show another account's cached data or claim a failed/partial read means no friends. | Open | P1 | 13 Dec |
+| UX-25 | Friendship visual language | Replace legacy emoji-style friendship stage/path/timeline illustrations with bespoke Natter artwork consistent with the six accepted creatures (soft organic shapes, restrained glow, consistent silhouettes and palette). Audit existing stage and milestone mappings first; retain relationship-growth metaphor where appropriate, use distinct event imagery for repair/reconnection, keep symbols recognisable at chat-list scale and support accessible labels. Reuse a consistent asset mapping across child Chats, friendship headers/path/timeline and relevant parent surfaces. No changes to stage thresholds, message-volume rewards, visible scores, or avatar identity; no implication that pauses or setbacks erase relationship growth. | Open — grouped with UX-26 under DX-07 | P2 (high visual priority) | 14 Dec founder screenshots: child Chats legacy sprout/tree/sparkles alongside new character portraits; Champagne Journey older chestnut/sprout/leaf/star/sparkles path |
+| UX-26 | Child Friendship Journey | Refresh the historical friendship detail page to align with accepted child Chats, Profile and Welcome design: existing navy/aurora background treatment, consistent header/back navigation, typography, spacing, rounded glass cards and restrained accents, coherent identity header with approved/frozen friend avatar or safe fallback where appropriate. Redesign path and timeline together with UX-25; preserve existing event history, dates, privacy, navigation and actual relationship state. Screenshot also shows generic “A new friendship level was reached” under repair/reconnection and an apparent mismatch between chat-list sprout, highlighted first path icon and latest kindness milestone; investigate state/event semantics before changing labels or logic; screenshot alone cannot establish a data defect. | Open — grouped with UX-25 under DX-07 | P2 (high visual priority) | 14 Dec founder screenshots: child Champagne Journey bright blue background, opaque blue cards, dated path and timeline |
 
 ## B. Larger experience decisions (separate from quick polish)
 
@@ -52,7 +54,7 @@ Compiled from the current conversation, retrieved excerpts/summaries from earlie
 | DX-04 | Message pacing | Reassess the disabled-send/slow-conversation design against the smoother messaging experience; retain intentional safety pauses, avoid accidental latency and flicker. | Design review | 10–11 Nov |
 | DX-05 | Kindness Engine | Review current v1.5 (context, exclusion, pressure, repeated targeting, escalation, nudges, repair) before adding further interventions; later context-aware moderation. | Design review | 8 May; 9 Jul; 10 Nov |
 | DX-06 | Communication coaching | Age-appropriate literacy/punctuation/grammar support and varied gentle kindness rewrites without interrupting normal chats. | Design review | 28 Apr |
-| DX-07 | Child/parent Friendship Journey | Richer timeline and meaningful relationship evidence, future milestones, bespoke Natter artwork where emoji are not appropriate, dynamic relationship detail and repair/confidence recognition. No visible behaviour scores. | Design review | 9 Jul; 10 Nov; roadmap |
+| DX-07 | Child/parent Friendship Journey — Visual Evolution | High-priority next child-facing design workstream: UX-25 bespoke stage/milestone icon family and UX-26 child Friendship Journey visual refresh, coordinated with UX-06/UX-14 and parent UX-16. First audit current symbol/label/state mapping, then approve visual language at large and small sizes, then refresh journey page and apply shared assets consistently. Keep underlying friendship evidence, thresholds and progression logic unchanged for initial visual release; any semantic or state discrepancy needs separate verification. Later richer timeline, meaningful relationship evidence, future milestones and repair/confidence recognition. No visible behaviour scores or competitive progression. | Design review — proposed next visual cycle | 9 Jul; 10 Nov; 14 Dec founder screenshots; roadmap |
 | DX-08 | Parent Insights | Sender/receiver insight distinctions, privacy-preserving severity/wording, helpful support ideas and weekly summaries; avoid exposing message content. | Design review | 8 Jun; roadmap |
 | DX-09 | Graduation / readiness | Define meaningful platform-level Digital Rite of Passage readiness and graduation ceremony, parent communication and transition beyond Natter. Not a per-friendship stage or a messaging-volume reward. | Design review | 10 Nov; ACTIVE_ROADMAP |
 | DX-10 | Trusted grown-up contact | Home text messaging implemented and accepted, including Quiet Hours exemption. Calling was discussed as a future possibility, not an agreed immediate feature; evaluate safety/privacy first. | Design review | 25 Oct; 9 Nov |
@@ -71,7 +73,9 @@ Compiled from the current conversation, retrieved excerpts/summaries from earlie
 - Friend-code copy action; revised loader branding and three-colour sparkles; do not assume every device size or performance case is verified.
 - October child Journey colour-role changes and profile compact/glass treatment were implemented; remaining verification listed above.
 
-## D. Proposed next online test release — Identity & Belonging
+## D. Historical online test release review — Identity & Belonging
+
+**Outcome:** PR #18 merged and Pages deployment succeeded 13 December; founder confirmed new features online. The review checklist below is retained as historical context, not a pending repeat test plan. The founder-only gate was deferred and archived; public-launch security remains outstanding. See CURRENT_WORK.md for current status.
 
 DX-01 (10/10) and DX-02 (7/7) accepted by founder on 13 December 2026. Scope frozen; begin release review. Do not delay the controlled online build for the entire UX register. No merge or deployment has been performed at this checkpoint.
 
