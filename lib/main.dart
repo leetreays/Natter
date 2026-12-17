@@ -25548,7 +25548,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                             onPressed: () {
                                               if (controller.text.isNotEmpty) {
                                                 setState(() {
-                                                  feedback = 'Finish or copy your newer draft before restoring the earlier message.';
+                                                  feedback = 'Copy or clear your newer draft before restoring the earlier message.';
                                                 });
                                                 return;
                                               }
@@ -25583,6 +25583,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   ),
                                 ),
                               Row(
+                                key: const ValueKey('child-message-composer'),
                                 children: [
                                   Container(
                                     width: 50,
