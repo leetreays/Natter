@@ -35,6 +35,8 @@ void main() {
       ])),
     );
     await tester.pumpWidget(preview(true));
+    expect(find.text('Waiting to send'), findsNothing);
+    await tester.pump(natterMessageStatusDelay);
     expect(find.text('Waiting to send'), findsOneWidget);
     expect(find.text('Hello'), findsOneWidget);
     await tester.pumpWidget(preview(false));
@@ -44,11 +46,54 @@ void main() {
     expect(find.text('Waiting to send'), findsNothing);
   });
 
-  testWidgets('retained draft notice fits a compact composer', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Center(
-      child: SizedBox(width: 180, child: NatterRetainedDraftNotice()),
-    ))));
-    expect(find.text('Sending… Your draft is kept until confirmed.'), findsOneWidget);
+  testWidgets('quick acknowledgement never flashes the pending label',
+      (tester) async {
+    Widget preview(bool pending) => MaterialApp(home: Scaffold(
+      body: pending ? const NatterPendingMessageStatus() : const SizedBox(),
+    ));
+    await tester.pumpWidget(preview(true));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Waiting to send'), findsNothing);
+    await tester.pumpWidget(preview(false));
+    await tester.pump(natterMessageStatusDelay);
+    expect(find.text('Waiting to send'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('clearing and recovering submitted text preserves field focus',
+      (tester) async {
+    final controller = TextEditingController(text: 'Hello');
+    final focus = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: TextField(controller: controller, focusNode: focus),
+    )));
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(focus.hasFocus, isTrue);
+    const submitted = SubmittedMessageDraft(
+      messageId: 'local-id', text: 'Hello', revision: 1,
+    );
+    expect(submitted.clearIfCurrent(controller, 1), isTrue);
+    await tester.pump();
+    expect(controller.text, '');
+    expect(focus.hasFocus, isTrue);
+    expect(submitted.restoreIfEmpty(controller), isTrue);
+    await tester.pump();
+    expect(controller.text, 'Hello');
+    expect(focus.hasFocus, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('recovery never replaces an existing newer draft', () {
+    final controller = TextEditingController(text: 'New draft');
+    addTearDown(controller.dispose);
+    const submitted = SubmittedMessageDraft(
+      messageId: 'local-id', text: 'Hello', revision: 1,
+    );
+    expect(submitted.clearIfCurrent(controller, 2), isFalse);
+    expect(submitted.restoreIfEmpty(controller), isFalse);
+    expect(controller.text, 'New draft');
   });
 }
