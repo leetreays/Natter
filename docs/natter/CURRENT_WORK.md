@@ -2,7 +2,11 @@
 
 **Last updated:** 17 December 2026
 
-## Current checkpoint — Friendship & Connection online development release completed
+## Current checkpoint — V1 launch-focused development
+
+- 17 December: founder requested explicit Pre-launch Excellence Review once launch readiness is achieved, before first release. Recorded in V1_LAUNCH_PLAN.md with proportional value/effort and safety criteria. Initial age-adaptive source review complete: retain accepted artwork and optional characters, no teen theme; narrow copy/identity checks and legacy streak/reward presentation audit identified. Current ChatScreen still has a conditional visible kindness-streak count; other legacy surfaces need reachability audit. No application changes or claims of age-group validation. Next technical task issue #17 (UX-02/03/24), pending/offline/rejected messaging; sync development branch with deployed main first. Broader launch blockers and compliance remain outstanding.
+
+## Previous checkpoint — Friendship & Connection online development release completed
 
 - 17 December 2026: founder approved merge; PR #19 merged into main at `31c06cbfc51ab880bcc4044429ce81efc4050e83`. GitHub Actions run `50129022938` completed successfully (build and deploy both successful). Founder confirmed everything looks as expected in the usual online Natter app. Online visual acceptance complete; no separate detailed live functional smoke-test results supplied. 19/19 creative checks (including actual-asset comparison rather than live repair event) and successful full Flutter suite/release build remain recorded. No Firebase deployment, dependency or access changes. Fictional-account development release only; public endpoints and outstanding security/safeguarding obligations remain. Recovery ref `fff0aaa1675e009637df80d5a6b6cb908fe16ffe`. Next: scoped age-adaptive design review, retaining offline/pending reliability as P1. Sync development branch with main before further application changes. Documentation-only updates stay on development branch to avoid redundant Pages deployment.
 
