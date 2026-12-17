@@ -4,6 +4,12 @@
 
 This document describes the latest known state from the ChatGPT Natter project. The repository itself is authoritative for exact implementation details.
 
+## December 2026 release checkpoints
+
+- Identity & Belonging (PR #18, 13 December): six optional characters, 162 variants, child identity integration, approved/frozen friend portraits, and personalised welcome ceremony deployed to online fictional-account development app; founder confirmed visuals. 14/14 whole-app acceptance and 391 distinct automated checks recorded for that candidate.
+- Friendship & Connection (PR #19, 17 December): five botanical stage illustrations with compact/full variants, shared Chats/header stage art, modern child Journey deriving current band from conversation data, centred event timeline and eight meaningful-moment illustrations deployed. Founder accepted 19/19 creative checks (repair/kindness via actual-asset comparison), alignment and online visuals; full Flutter suite and release build succeeded. Parent visual harmonisation remains a separate follow-up.
+- These are development milestones, not public-launch approval. Existing security, safeguarding, compliance and messaging reliability work remain outstanding; no new backend deployment for either web integration.
+
 ## Foundation / infrastructure — largely implemented
 
 Known completed or mostly completed work includes:
