@@ -25509,11 +25509,11 @@ class _ChatScreenState extends State<ChatScreen> {
                                   stronger: true,
                                 ),
                               if (_checkingSend)
-                                const Padding(
-                                  padding: EdgeInsets.only(bottom: 6),
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
                                   child: Semantics(
                                     liveRegion: true,
-                                    child: Text(
+                                    child: const Text(
                                       'Checking your message…',
                                       style: TextStyle(
                                         color: Color(0xFFC1CFE2),
