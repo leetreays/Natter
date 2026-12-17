@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'friendship_stage_icon.dart';
+import 'friendship_moment_art.dart';
 
 /// Read-only presentation: current relationship and historic moments are
 /// independent. No score, unlocked state, or milestone writes.
@@ -30,8 +31,7 @@ class FriendshipJourneyMoment {
   }
 }
 
-// Temporary event symbols, deliberately distinct from the five stage assets.
-// Bespoke meaningful-moment artwork will replace these in the next phase.
+// Event-specific fallback symbols and existing marker accent mapping.
 IconData friendshipJourneyMomentIcon(String type) {
   switch (type) {
     case 'friendship_started':
@@ -264,7 +264,12 @@ class FriendshipJourneyContent extends StatelessWidget {
                 color: accent.withValues(alpha: 0.09),
                 border: Border.all(color: accent.withValues(alpha: 0.22)),
               ),
-              child: Icon(icon, size: 18, color: accent),
+              alignment: Alignment.center,
+              child: NatterFriendshipMomentArt(
+                type: moment.type,
+                fallbackIcon: icon,
+                fallbackColor: accent,
+              ),
             ),
             Expanded(child: connector(!last)),
             if (!last) SizedBox(height: 12, child: connector(true)),
