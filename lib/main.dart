@@ -22494,6 +22494,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _sendInProgress = false;
   final controller = TextEditingController();
   SubmittedMessageDraft? _submittedDraft;
+  bool _checkingSend = false;
   int _draftRevision = 0;
   String _lastDraftText = '';
 
@@ -23038,6 +23039,7 @@ class _ChatScreenState extends State<ChatScreen> {
         onWriteStarted: (messageId) {
           if (!mounted || !isCurrent()) return;
           setState(() {
+            _checkingSend = false;
             _submittedDraft = SubmittedMessageDraft(
               messageId: messageId, text: text, revision: draftRevision,
             );
@@ -23153,7 +23155,10 @@ class _ChatScreenState extends State<ChatScreen> {
     bool isCurrent() => state.activeChildId == childId &&
         state.activeParentId == parentId &&
         FirebaseAuth.instance.currentUser?.uid == uid;
-    setState(() => _sendInProgress = true);
+    setState(() {
+      _sendInProgress = true;
+      _checkingSend = true;
+    });
     try {
       await _sendCheckedMessage(isCurrent);
     } catch (error, stackTrace) {
@@ -23165,7 +23170,10 @@ class _ChatScreenState extends State<ChatScreen> {
         });
       }
     } finally {
-      if (mounted) setState(() => _sendInProgress = false);
+      if (mounted) setState(() {
+        _sendInProgress = false;
+        _checkingSend = false;
+      });
     }
   }
 
@@ -25499,6 +25507,20 @@ class _ChatScreenState extends State<ChatScreen> {
                                   message:
                                       'Take a short pause — this chat will reopen shortly.',
                                   stronger: true,
+                                ),
+                              if (_checkingSend)
+                                const Padding(
+                                  padding: EdgeInsets.only(bottom: 6),
+                                  child: Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      'Checking your message…',
+                                      style: TextStyle(
+                                        color: Color(0xFFC1CFE2),
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               Row(
                                 children: [
