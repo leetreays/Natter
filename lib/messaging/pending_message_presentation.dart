@@ -28,11 +28,11 @@ class NatterPendingMessageStatus extends StatelessWidget {
   const NatterPendingMessageStatus({super.key});
 
   @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.only(top: 2, bottom: 4, right: 8),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 2, bottom: 4, right: 8),
     child: Semantics(
       liveRegion: true,
-      child: Align(
+      child: const Align(
         alignment: Alignment.centerRight,
         child: Text(
           'Waiting to send',
@@ -61,9 +61,9 @@ class NatterRetainedDraftNotice extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       border: Border.all(color: const Color(0x24FFFFFF)),
     ),
-    child: const Semantics(
+    child: Semantics(
       liveRegion: true,
-      child: Text(
+      child: const Text(
         'Sending… Your draft is kept until confirmed.',
         style: TextStyle(
           color: Color(0xFFD0DCEC),
