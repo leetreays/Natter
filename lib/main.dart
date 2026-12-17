@@ -22494,6 +22494,8 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _sendInProgress = false;
   final controller = TextEditingController();
   SubmittedMessageDraft? _submittedDraft;
+  SubmittedMessageDraft? _recoverableDraft;
+  Timer? _checkingStatusTimer;
   bool _checkingSend = false;
   int _draftRevision = 0;
   String _lastDraftText = '';
@@ -23038,21 +23040,23 @@ class _ChatScreenState extends State<ChatScreen> {
         journeySendRoute: journeySendRoute,
         onWriteStarted: (messageId) {
           if (!mounted || !isCurrent()) return;
+          _checkingStatusTimer?.cancel();
           setState(() {
             _checkingSend = false;
-            _submittedDraft = SubmittedMessageDraft(
+            final submitted = SubmittedMessageDraft(
               messageId: messageId, text: text, revision: draftRevision,
             );
+            _submittedDraft = submitted;
+            // Keep the actual editable field mounted and focused. Move only
+            // the submitted text into the in-memory recovery draft.
+            submitted.clearIfCurrent(controller, _draftRevision);
           });
         },
         onMessageWritten: () {
           messageWritten = true;
           if (!mounted || !isCurrent()) return;
-          final submitted = _submittedDraft;
-          if (submitted != null &&
-              submitted.matches(controller.text, _draftRevision)) {
-            controller.clear();
-          }
+          // The submitted text was cleared when its write began. Never
+          // clear another draft on acknowledgement.
           setState(() => _submittedDraft = null);
           _journeyGuidanceSession.completeAttempt(delivered: true);
         },
@@ -23080,9 +23084,18 @@ class _ChatScreenState extends State<ChatScreen> {
       });
       return;
     } finally {
-      // On a rejected write, the retained draft becomes visible again.
       if (mounted && _submittedDraft != null) {
-        setState(() => _submittedDraft = null);
+        setState(() {
+          final submitted = _submittedDraft!;
+          _submittedDraft = null;
+          if (!messageWritten && isCurrent()) {
+            // Never overwrite a newer composition, even if it has the
+            // same wording. Keep a separate recovery choice if necessary.
+            if (!submitted.restoreIfEmpty(controller)) {
+              _recoverableDraft = submitted;
+            }
+          }
+        });
       }
     }
 
@@ -23146,7 +23159,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _send() async {
     // Prevent duplicate taps while checks, delivery and updates are running.
-    if (_sendInProgress) return;
+    if (_sendInProgress || _recoverableDraft != null ||
+        controller.text.trim().isEmpty) return;
     final state = AppStateScope.of(context);
     final childId = state.activeChildId;
     final parentId = state.activeParentId;
@@ -23157,7 +23171,15 @@ class _ChatScreenState extends State<ChatScreen> {
         FirebaseAuth.instance.currentUser?.uid == uid;
     setState(() {
       _sendInProgress = true;
-      _checkingSend = true;
+      _checkingSend = false;
+    });
+    // Only the visual indicator is delayed. All existing checks start now.
+    _checkingStatusTimer?.cancel();
+    _checkingStatusTimer = Timer(natterMessageStatusDelay, () {
+      if (mounted && isCurrent() && _sendInProgress &&
+          _submittedDraft == null) {
+        setState(() => _checkingSend = true);
+      }
     });
     try {
       await _sendCheckedMessage(isCurrent);
@@ -23170,6 +23192,7 @@ class _ChatScreenState extends State<ChatScreen> {
         });
       }
     } finally {
+      _checkingStatusTimer?.cancel();
       if (mounted) setState(() {
         _sendInProgress = false;
         _checkingSend = false;
@@ -23700,6 +23723,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _sendLockTimer?.cancel();
     _scrollController.dispose();
     _stallTimer?.cancel();
+    _checkingStatusTimer?.cancel();
     controller.removeListener(_trackDraftRevision);
     controller.dispose();
     _bannerTimer?.cancel();
@@ -25508,6 +25532,42 @@ class _ChatScreenState extends State<ChatScreen> {
                                       'Take a short pause — this chat will reopen shortly.',
                                   stronger: true,
                                 ),
+                              if (_recoverableDraft != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Text(
+                                        'An earlier message could not be confirmed. Your newer draft is safe.',
+                                        style: TextStyle(color: Colors.white70, fontSize: 12),
+                                      ),
+                                      Wrap(
+                                        children: [
+                                          TextButton(
+                                            onPressed: () {
+                                              if (controller.text.isNotEmpty) {
+                                                setState(() {
+                                                  feedback = 'Finish or copy your newer draft before restoring the earlier message.';
+                                                });
+                                                return;
+                                              }
+                                              setState(() {
+                                                _recoverableDraft?.restoreIfEmpty(controller);
+                                                _recoverableDraft = null;
+                                              });
+                                            },
+                                            child: const Text('Restore earlier draft', style: TextStyle(color: Colors.white)),
+                                          ),
+                                          TextButton(
+                                            onPressed: () => setState(() => _recoverableDraft = null),
+                                            child: const Text('Discard earlier draft', style: TextStyle(color: Colors.white70)),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               if (_checkingSend)
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 6),
@@ -25557,11 +25617,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
-                                    child: (_submittedDraft?.matches(
-                                            controller.text, _draftRevision,
-                                          ) ?? false)
-                                        ? const NatterRetainedDraftNotice()
-                                        : TextField(
+                                    child: TextField(
                                       controller: controller,
                                       textCapitalization:
                                           TextCapitalization.sentences,
@@ -25617,11 +25673,14 @@ class _ChatScreenState extends State<ChatScreen> {
                                         ),
                                       ),
                                       onChanged: (_) => _handleTyping(),
+                                      // Keep keyboard focus after its Send action.
+                                      onEditingComplete: () {},
                                       onSubmitted: (_) {
                                         if (!isBlockedByMe &&
                                             !isBlockedByOther &&
                                             _canSend &&
-                                            !_sendInProgress)
+                                            !_sendInProgress &&
+                                            _recoverableDraft == null)
                                           _send();
                                       },
                                     ),
@@ -25633,6 +25692,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                             isBlockedByOther ||
                                             !_canSend ||
                                             _sendInProgress ||
+                                                _recoverableDraft != null ||
                                             _isSendLocked)
                                         ? null
                                         : _send,
@@ -25648,6 +25708,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                                 isBlockedByOther ||
                                                 !_canSend ||
                                                 _sendInProgress ||
+                                                _recoverableDraft != null ||
                                                 _isSendLocked)
                                             ? Colors.white.withValues(
                                                 alpha: 0.10,
@@ -25668,6 +25729,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                                 isBlockedByOther ||
                                                 !_canSend ||
                                                 _sendInProgress ||
+                                                _recoverableDraft != null ||
                                                 _isSendLocked)
                                             ? []
                                             : [
