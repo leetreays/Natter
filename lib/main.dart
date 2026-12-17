@@ -17,6 +17,7 @@ import 'journey/journey_guidance_session.dart';
 import 'friendship_moment_notice.dart';
 import 'friendship/friendship_stage_icon.dart';
 import 'friendship/friendship_journey_content.dart';
+import 'messaging/pending_message_presentation.dart';
 import 'navigation/natter_history_router.dart';
 import 'family/family_message_repository.dart';
 import 'avatar/own_avatar_identity.dart';
@@ -5379,11 +5380,15 @@ class AppState extends ChangeNotifier {
   ) async* {
     yield* conversationMessagesRef(conversationId)
         .orderBy('createdAtMs', descending: true)
-        .snapshots()
+        .snapshots(includeMetadataChanges: true)
         .map(
           (snapshot) => snapshot.docs.map((doc) {
             final data = doc.data();
-            return {'id': doc.id, ...data};
+            return {
+              ...data,
+              'id': doc.id,
+              'localPendingWrite': doc.metadata.hasPendingWrites,
+            };
           }).toList(),
         );
   }
@@ -6431,13 +6436,25 @@ class AppState extends ChangeNotifier {
     required String text,
     bool isFlagged = false,
     String journeySendRoute = 'unverified',
+    void Function(String messageId)? onWriteStarted,
     void Function()? onMessageWritten,
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return false;
     if (!hasActiveChildSession) return false;
+    final senderChildId = activeChildId;
+    final senderParentId = activeParentId;
+    final senderAuthUid = FirebaseAuth.instance.currentUser?.uid;
+    final senderName = effectiveChildName;
+    if (senderAuthUid == null || senderChildId == null || senderParentId == null) {
+      return false;
+    }
+    bool sameSession() => activeChildId == senderChildId &&
+        activeParentId == senderParentId &&
+        FirebaseAuth.instance.currentUser?.uid == senderAuthUid;
 
     final conversationSnap = await conversationsRef().doc(conversationId).get();
+    if (!sameSession()) return false;
     final conversationData = conversationSnap.data() ?? {};
 
     final participantChildIds = List<String>.from(
@@ -6464,11 +6481,13 @@ class AppState extends ChangeNotifier {
       return false;
     }
 
-    await conversationMessagesRef(conversationId).add({
+    final messageRef = conversationMessagesRef(conversationId).doc();
+    onWriteStarted?.call(messageRef.id);
+    await messageRef.set({
       'text': trimmed,
-      'senderUid': activeChildId,
-      'senderParentId': activeParentId,
-      'senderChildName': effectiveChildName,
+      'senderUid': senderChildId,
+      'senderParentId': senderParentId,
+      'senderChildName': senderName,
       'createdAt': FieldValue.serverTimestamp(),
       'createdAtMs': DateTime.now().millisecondsSinceEpoch,
       'isFlagged': isFlagged,
@@ -6486,6 +6505,8 @@ class AppState extends ChangeNotifier {
     // The message has been saved; subsequent relationship updates should
     // never keep the original draft visible in the chat composer.
     onMessageWritten?.call();
+    // A confirmed message stays sent even if its initiating session has ended.
+    if (!sameSession()) return true;
 
     if (!isFlagged) {
       await conversationsRef().doc(conversationId).update({
@@ -22472,6 +22493,17 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   bool _sendInProgress = false;
   final controller = TextEditingController();
+  SubmittedMessageDraft? _submittedDraft;
+  int _draftRevision = 0;
+  String _lastDraftText = '';
+
+  void _trackDraftRevision() {
+    final text = controller.text;
+    if (text != _lastDraftText) {
+      _lastDraftText = text;
+      _draftRevision++;
+    }
+  }
   final ScrollController _scrollController = ScrollController();
   String? feedback;
   String? repairAcknowledgement;
@@ -22972,9 +23004,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _sendMessageNow(
     String text, {
+    required int draftRevision,
+    required bool Function() isCurrent,
     bool flagged = false,
     String journeySendRoute = 'unverified',
   }) async {
+    if (!mounted || !isCurrent()) return;
     final state = AppStateScope.of(context);
     _stallTimer?.cancel();
 
@@ -23000,21 +23035,30 @@ class _ChatScreenState extends State<ChatScreen> {
         text: text,
         isFlagged: flagged,
         journeySendRoute: journeySendRoute,
+        onWriteStarted: (messageId) {
+          if (!mounted || !isCurrent()) return;
+          setState(() {
+            _submittedDraft = SubmittedMessageDraft(
+              messageId: messageId, text: text, revision: draftRevision,
+            );
+          });
+        },
         onMessageWritten: () {
           messageWritten = true;
-          if (!mounted) return;
-          // The stream may already display the new message. Clear its draft
-          // now, while preserving any newer text typed during the request.
-          if (controller.text.trim() == text.trim()) {
+          if (!mounted || !isCurrent()) return;
+          final submitted = _submittedDraft;
+          if (submitted != null &&
+              submitted.matches(controller.text, _draftRevision)) {
             controller.clear();
           }
+          setState(() => _submittedDraft = null);
           _journeyGuidanceSession.completeAttempt(delivered: true);
         },
       );
     } on FirebaseException catch (error, stackTrace) {
       debugPrint('Natter message send failed: ${error.plugin}/${error.code}');
       debugPrintStack(stackTrace: stackTrace);
-      if (!mounted) return;
+      if (!mounted || !isCurrent()) return;
       setState(() {
         feedback = messageWritten
             ? 'Message sent, but a follow-up update could not complete.'
@@ -23026,24 +23070,29 @@ class _ChatScreenState extends State<ChatScreen> {
     } catch (error, stackTrace) {
       debugPrint('Natter message send failed: $error');
       debugPrintStack(stackTrace: stackTrace);
-      if (!mounted) return;
+      if (!mounted || !isCurrent()) return;
       setState(() {
         feedback = messageWritten
             ? 'Message sent, but a follow-up update could not complete.'
             : 'Message not sent. Please try again.';
       });
       return;
+    } finally {
+      // On a rejected write, the retained draft becomes visible again.
+      if (mounted && _submittedDraft != null) {
+        setState(() => _submittedDraft = null);
+      }
     }
 
     if (!delivered) {
-      if (!mounted) return;
+      if (!mounted || !isCurrent()) return;
       setState(() {
         feedback = 'Message not delivered. Please try again.';
       });
       return;
     }
 
-    if (!mounted) return;
+    if (!mounted || !isCurrent()) return;
 
     // Successful writes clear the composer in onMessageWritten, before the
     // slower friendship and behaviour updates finish.
@@ -23054,7 +23103,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     // No artificial 700ms send-button flash. _sendInProgress already
     // prevents overlapping operations while follow-up work finishes.
-    if (!mounted) return;
+    if (!mounted || !isCurrent()) return;
     if (feedback != null) {
       setState(() => feedback = null);
     }
@@ -23070,6 +23119,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    controller.addListener(_trackDraftRevision);
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -23095,15 +23145,31 @@ class _ChatScreenState extends State<ChatScreen> {
   void _send() async {
     // Prevent duplicate taps while checks, delivery and updates are running.
     if (_sendInProgress) return;
-    _sendInProgress = true;
+    final state = AppStateScope.of(context);
+    final childId = state.activeChildId;
+    final parentId = state.activeParentId;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (childId == null || parentId == null || uid == null) return;
+    bool isCurrent() => state.activeChildId == childId &&
+        state.activeParentId == parentId &&
+        FirebaseAuth.instance.currentUser?.uid == uid;
+    setState(() => _sendInProgress = true);
     try {
-      await _sendCheckedMessage();
+      await _sendCheckedMessage(isCurrent);
+    } catch (error, stackTrace) {
+      debugPrint('Natter: send action could not finish: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted && isCurrent()) {
+        setState(() {
+          feedback = 'Could not finish that action. Check the chat before trying again.';
+        });
+      }
     } finally {
-      _sendInProgress = false;
+      if (mounted) setState(() => _sendInProgress = false);
     }
   }
 
-  Future<void> _sendCheckedMessage() async {
+  Future<void> _sendCheckedMessage(bool Function() isCurrent) async {
     final state = AppStateScope.of(context);
 
     await _clearExpiredSendPause();
@@ -23118,6 +23184,7 @@ class _ChatScreenState extends State<ChatScreen> {
         .conversationsRef()
         .doc(widget.conversationId)
         .get();
+    if (!mounted || !isCurrent()) return;
 
     final conversationData = conversationSnap.data() ?? {};
     final escalationScore =
@@ -23155,6 +23222,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     final text = controller.text.trim();
+    final draftRevision = _draftRevision;
 
     if (text.isEmpty) return;
 
@@ -23364,7 +23432,7 @@ class _ChatScreenState extends State<ChatScreen> {
             : 'This message may land badly because the conversation has been getting tense.',
       );
 
-      if (!mounted) return;
+      if (!mounted || !isCurrent()) return;
 
       if (sendAnyway) {
         state.recordCoachedMessageSentAnyway();
@@ -23407,7 +23475,8 @@ class _ChatScreenState extends State<ChatScreen> {
           outcome: 'protected_delivery',
         );
 
-        await _sendMessageNow(text, flagged: true);
+        await _sendMessageNow(text, flagged: true,
+          draftRevision: draftRevision, isCurrent: isCurrent);
       } else {
         state.recordKindRewrite();
         _showRepairAcknowledgement('💛 That message helped calm things down.');
@@ -23511,7 +23580,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 : 'That message could hurt someone’s feelings.'),
       );
 
-      if (!mounted) return;
+      if (!mounted || !isCurrent()) return;
 
       if (sendAnyway) {
         state.recordCoachedMessageSentAnyway();
@@ -23566,7 +23635,8 @@ class _ChatScreenState extends State<ChatScreen> {
           );
         }
 
-        await _sendMessageNow(text, flagged: true);
+        await _sendMessageNow(text, flagged: true,
+          draftRevision: draftRevision, isCurrent: isCurrent);
       } else {
         state.recordKindRewrite();
 
@@ -23609,6 +23679,8 @@ class _ChatScreenState extends State<ChatScreen> {
     // It is not proof that earlier guidance was unnecessary.
     await _sendMessageNow(
       text,
+      draftRevision: draftRevision,
+      isCurrent: isCurrent,
       journeySendRoute: _journeyGuidanceSession.routeForAttempt(
         protectedDelivery: false,
       ),
@@ -23620,6 +23692,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _sendLockTimer?.cancel();
     _scrollController.dispose();
     _stallTimer?.cancel();
+    controller.removeListener(_trackDraftRevision);
     controller.dispose();
     _bannerTimer?.cancel();
     _friendshipStageCelebrationTimer?.cancel();
@@ -24955,6 +25028,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 fromMe: isMe,
                                 text: text,
                                 isFlagged: isFlagged,
+                                hasPendingWrites: data['localPendingWrite'] == true,
                                 isRevealed: receiverAction == 'read',
                                 isHidden:
                                     receiverAction == 'not_now' ||
@@ -25455,13 +25529,17 @@ class _ChatScreenState extends State<ChatScreen> {
                                         color: Colors.white,
                                         size: 20,
                                       ),
-                                      onPressed: _pickStarter,
+                                      onPressed: _sendInProgress ? null : _pickStarter,
                                       tooltip: 'Conversation Starter',
                                     ),
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
-                                    child: TextField(
+                                    child: (_submittedDraft?.matches(
+                                            controller.text, _draftRevision,
+                                          ) ?? false)
+                                        ? const NatterRetainedDraftNotice()
+                                        : TextField(
                                       controller: controller,
                                       textCapitalization:
                                           TextCapitalization.sentences,
@@ -25520,7 +25598,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                       onSubmitted: (_) {
                                         if (!isBlockedByMe &&
                                             !isBlockedByOther &&
-                                            _canSend)
+                                            _canSend &&
+                                            !_sendInProgress)
                                           _send();
                                       },
                                     ),
@@ -25531,6 +25610,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                         (isBlockedByMe ||
                                             isBlockedByOther ||
                                             !_canSend ||
+                                            _sendInProgress ||
                                             _isSendLocked)
                                         ? null
                                         : _send,
@@ -25545,6 +25625,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                             (isBlockedByMe ||
                                                 isBlockedByOther ||
                                                 !_canSend ||
+                                                _sendInProgress ||
                                                 _isSendLocked)
                                             ? Colors.white.withValues(
                                                 alpha: 0.10,
@@ -25564,6 +25645,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                             (isBlockedByMe ||
                                                 isBlockedByOther ||
                                                 !_canSend ||
+                                                _sendInProgress ||
                                                 _isSendLocked)
                                             ? []
                                             : [
@@ -25754,6 +25836,7 @@ class _Msg {
   bool isRevealed;
   bool isHidden;
   final bool isSystem;
+  final bool hasPendingWrites;
 
   _Msg({
     required this.fromMe,
@@ -25763,6 +25846,7 @@ class _Msg {
     this.isRevealed = false,
     this.isHidden = false,
     this.isSystem = false,
+    this.hasPendingWrites = false,
   });
 }
 
@@ -26110,6 +26194,10 @@ class _Bubble extends StatelessWidget {
                 ),
               ),
             ),
+          if (showPendingMessageStatus(
+            fromMe: msg.fromMe, hasPendingWrites: msg.hasPendingWrites,
+          ))
+            const NatterPendingMessageStatus(),
           if (msg.reaction != null && !showProtectedCard)
             Padding(
               padding: const EdgeInsets.only(top: 2, left: 4, right: 4),
