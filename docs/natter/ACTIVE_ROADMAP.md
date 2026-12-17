@@ -4,6 +4,10 @@
 
 This is a prioritisation document, not a release commitment.
 
+## Launch-focused delivery — 17 December 2026
+
+Founder prioritises efficient progress to official deployment. See [V1_LAUNCH_PLAN.md](V1_LAUNCH_PLAN.md) for proposed essential scope, deferred enhancements, initial code audit, safety/legal gates and pilot/public release distinction. Keep age-adaptive design review short and evidence-led; proceed to messaging reliability and security/safeguarding readiness rather than another lengthy visual cycle. No new age-specific theme or artwork required without evidence. Launch gate decisions remain subject to founder approval and qualified review.
+
 ## Current delivery sequence — 14 December 2026
 
 **Completed:** Identity & Belonging (PR #18) merged and deployed to GitHub Pages on 13 December; founder confirmed latest features online. All six characters, 162 variants, optional character creation and personalised ceremony accepted; 391 automated checks and 14/14 whole-app acceptance recorded. Development remains fictional-data only; public launch remains a separate decision.
