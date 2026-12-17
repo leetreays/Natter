@@ -2,7 +2,11 @@
 
 **Last updated:** 17 December 2026
 
-## Current checkpoint — Friendship & Connection online development release preparation
+## Current checkpoint — Friendship & Connection online development release completed
+
+- 17 December 2026: founder approved merge; PR #19 merged into main at `31c06cbfc51ab880bcc4044429ce81efc4050e83`. GitHub Actions run `50129022938` completed successfully (build and deploy both successful). Founder confirmed everything looks as expected in the usual online Natter app. Online visual acceptance complete; no separate detailed live functional smoke-test results supplied. 19/19 creative checks (including actual-asset comparison rather than live repair event) and successful full Flutter suite/release build remain recorded. No Firebase deployment, dependency or access changes. Fictional-account development release only; public endpoints and outstanding security/safeguarding obligations remain. Recovery ref `fff0aaa1675e009637df80d5a6b6cb908fe16ffe`. Next: scoped age-adaptive design review, retaining offline/pending reliability as P1. Sync development branch with main before further application changes. Documentation-only updates stay on development branch to avoid redundant Pages deployment.
+
+### Historical preparation evidence
 
 - 17 December: founder screenshot confirms chained flutter pub get, flutter test and flutter build web --release --base-href /Natter/ completed successfully; web build 72.8s. Exact automated test count not visible. GitHub comparison against 9264b81 confirms exactly 15 intended final integration paths committed, including eight event PNGs, three master replacements, shared moment art, Journey content/test and manifest. Overall release diff contains 18 PNG assets, child UI presentation, two test files and four development documents only; no Firebase rules/functions, lockfiles or deployment workflow changes. Main recovery ref fff0aaa1675e009637df80d5a6b6cb908fe16ffe includes only standalone V1 lab since last release. Prepare draft PR; await explicit founder merge approval. No deployment yet. Prior public endpoint/security limitations remain, fictional data only. Repair/kindness distinction verified in deterministic asset comparison, not live historical event. Post-deploy smoke test remains pending.
 
