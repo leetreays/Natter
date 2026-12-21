@@ -255,6 +255,16 @@
         }, fail));
     }
 
+    // Explicit account exit/switch, including a new parent sign-in. No data
+    // is returned to the caller; clear key and ciphertext atomically.
+    function purgeAll() {
+      return transaction('readwrite', (owners, rows, finish) => {
+        owners.clear();
+        rows.clear();
+        finish(true);
+      });
+    }
+
     async function close() {
       if (!opening) return;
       const db = await opening;
@@ -262,7 +272,7 @@
       opening = undefined;
     }
 
-    return Object.freeze({activate, save, list, remove, purge, close});
+    return Object.freeze({activate, save, list, remove, purge, purgeAll, close});
   }
 
   const api = Object.freeze({

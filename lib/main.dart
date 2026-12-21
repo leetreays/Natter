@@ -18,6 +18,7 @@ import 'friendship_moment_notice.dart';
 import 'friendship/friendship_stage_icon.dart';
 import 'friendship/friendship_journey_content.dart';
 import 'messaging/pending_message_presentation.dart';
+import 'messaging/message_recovery.dart';
 import 'auth/child_device_sign_out.dart';
 import 'navigation/natter_history_router.dart';
 import 'family/family_message_repository.dart';
@@ -4796,6 +4797,18 @@ class AppState extends ChangeNotifier {
 
   ChildSession? _childSession;
   final _childDeviceSignOut = ChildDeviceSignOut();
+  final messageRecovery = MessageRecoveryService();
+
+  RecoveryIdentity? get recoveryIdentity {
+    final user = FirebaseAuth.instance.currentUser;
+    final session = childSession;
+    if (user == null || !user.isAnonymous || session == null) return null;
+    return RecoveryIdentity(user.uid, session.parentId, session.childId);
+  }
+
+  Future<bool> prepareMessageRecovery() => messageRecovery.prepare(
+    recoveryIdentity, () => recoveryIdentity,
+  );
 
   ChildSession? get childSession => _childSession;
 
@@ -6438,7 +6451,8 @@ class AppState extends ChangeNotifier {
     required String text,
     bool isFlagged = false,
     String journeySendRoute = 'unverified',
-    void Function(String messageId)? onWriteStarted,
+    String? retryMessageId,
+    void Function(String messageId, bool durable)? onWriteStarted,
     void Function()? onMessageWritten,
   }) async {
     final trimmed = text.trim();
@@ -6483,9 +6497,15 @@ class AppState extends ChangeNotifier {
       return false;
     }
 
-    final messageRef = conversationMessagesRef(conversationId).doc();
-    onWriteStarted?.call(messageRef.id);
-    await messageRef.set({
+    final identity = recoveryIdentity;
+    final messages = conversationMessagesRef(conversationId);
+    final messageRef = retryMessageId == null ? messages.doc() : messages.doc(retryMessageId);
+    final durable = kIsWeb && identity != null && await messageRecovery.stage(
+      identity, () => recoveryIdentity, conversationId, messageRef.id, trimmed,
+    );
+    if (!sameSession()) return false;
+    onWriteStarted?.call(messageRef.id, durable);
+    final payload = <String, dynamic>{
       'text': trimmed,
       'senderUid': senderChildId,
       'senderParentId': senderParentId,
@@ -6503,10 +6523,25 @@ class AppState extends ChangeNotifier {
       'receiverAction': '',
       'receiverActionAt': null,
       'receiverActionByChildId': null,
-    });
-    // The message has been saved; subsequent relationship updates should
-    // never keep the original draft visible in the chat composer.
+    };
+    var retryResult = RecoveryRetryResult.created;
+    if (retryMessageId == null) {
+      await messageRef.set(payload);
+    } else {
+      if (identity == null) return false;
+      retryResult = await messageRecovery.retry(
+        identity: identity, getCurrent: () => recoveryIdentity,
+        conversationId: conversationId, messageId: messageRef.id, payload: payload,
+      );
+    }
+    // Acknowledged (including a late original acknowledgement). Delete the
+    // recovery copy independently of relationship follow-up and screen life.
+    if (identity != null) unawaited(messageRecovery.remove(identity, messageRef.id));
+    if (retryResult == RecoveryRetryResult.alreadyDifferent) {
+      throw const RecoveryAlreadySent();
+    }
     onMessageWritten?.call();
+    if (retryResult == RecoveryRetryResult.alreadySame) return true;
     // A confirmed message stays sent even if its initiating session has ended.
     if (!sameSession()) return true;
 
@@ -6994,6 +7029,8 @@ class AppState extends ChangeNotifier {
     await prefs.setString('child_friend_code', childFriendCode);
 
     _childSession = session;
+    messageRecovery.resume();
+    unawaited(prepareMessageRecovery());
     welcomeRiteProgress = const WelcomeRiteProgress(WelcomeRiteStage.legacy);
     QuietFreezeTrace.add('child session linked');
     activeChildFriendCode = childFriendCode;
@@ -7004,6 +7041,8 @@ class AppState extends ChangeNotifier {
   Future<void> hydrateRememberedChildSession() async {
     final prefs = await SharedPreferences.getInstance();
     _childSession = ChildSession.fromPrefs(prefs);
+    messageRecovery.resume();
+    unawaited(prepareMessageRecovery());
 
     activeChildFriendCode = await getRememberedChildFriendCode();
 
@@ -7090,6 +7129,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> rememberParentDevice() async {
+    await messageRecovery.reset();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('device_mode', 'parent');
   }
@@ -7120,6 +7160,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> clearRememberedDeviceMode() async {
+    await messageRecovery.reset();
     try {
       await FirebaseAuth.instance.signOut();
     } catch (_) {
@@ -9069,6 +9110,7 @@ class _ChildJourneyCodeScreenState extends State<ChildJourneyCodeScreen> {
         _error = 'Signing in...';
       });
 
+      await state.messageRecovery.reset();
       final currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser != null) {
         await FirebaseAuth.instance.signOut();
@@ -10188,6 +10230,7 @@ class _StartupRouterScreenState extends State<StartupRouterScreen> {
     if (!mounted) return;
 
     if (mode == 'parent') {
+      unawaited(state.messageRecovery.reset());
       Navigator.pushReplacement(context, calmRoute(const ParentHomeScreen()));
       return;
     }
@@ -10206,6 +10249,7 @@ class _StartupRouterScreenState extends State<StartupRouterScreen> {
       return;
     }
 
+    unawaited(state.messageRecovery.reset());
     Navigator.pushReplacement(
       context,
       calmRoute(const FamilyJourneyWelcomeScreen()),
@@ -14922,6 +14966,7 @@ class _ChildAccessCodeScreenState extends State<ChildAccessCodeScreen> {
         _error = 'Signing in...';
       });
 
+      await state.messageRecovery.reset();
       final currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser != null) {
         await FirebaseAuth.instance.signOut();
@@ -20085,6 +20130,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       return;
     }
 
+    unawaited(state.prepareMessageRecovery());
     _outgoingRequestsStream = state.outgoingFriendRequestsForChildStream(
       parentId: parentId,
       childId: childId,
@@ -22540,6 +22586,12 @@ class _ChatScreenState extends State<ChatScreen> {
   final controller = TextEditingController();
   SubmittedMessageDraft? _submittedDraft;
   SubmittedMessageDraft? _recoverableDraft;
+  List<RecoveryRecord> _recoveryRecords = [];
+  bool _recoveryNeedsCheck = false;
+  bool _recoveryScanning = false;
+  bool _submittedDurable = false;
+  bool _retryFromStore = false, _recoverableFromStore = false, _recoverableAlreadySent = false;
+  String? _scanScope, _retryMessageId, _retryOriginalText, _retryScope;
   Timer? _checkingStatusTimer;
   bool _checkingSend = false;
   int _draftRevision = 0;
@@ -23050,6 +23102,87 @@ class _ChatScreenState extends State<ChatScreen> {
     return _typingPresenceStream!;
   }
 
+  void _setRetry(String messageId, String text, String scope, {bool fromStore = false}) {
+    _retryFromStore = fromStore;
+    _retryMessageId = messageId;
+    _retryOriginalText = text;
+    _retryScope = scope;
+  }
+
+  void _clearRetry() {
+    _retryMessageId = null;
+    _retryOriginalText = null;
+    _retryScope = null;
+    _retryFromStore = false;
+  }
+
+  Future<void> _scanRecovery() async {
+    if (!kIsWeb || !mounted || _recoveryScanning || _sendInProgress) return;
+    final state = AppStateScope.of(context);
+    final identity = state.recoveryIdentity;
+    if (identity == null) return;
+    _recoveryScanning = true;
+    try {
+      final scan = await state.messageRecovery.scan(
+        identity, () => state.recoveryIdentity, widget.conversationId,
+      );
+      if (!mounted || _sendInProgress || state.recoveryIdentity?.scope != identity.scope) return;
+      setState(() {
+        _scanScope = identity.scope;
+        _recoveryRecords = scan.records.where((r) => r.messageId != _retryMessageId &&
+            r.messageId != _recoverableDraft?.messageId).toList();
+        _recoveryNeedsCheck = scan.needsCheck;
+      });
+    } finally { _recoveryScanning = false; }
+  }
+
+  Future<void> _discardRecovery(String messageId, {bool onlyInMemory = false}) async {
+    final state = AppStateScope.of(context);
+    final identity = state.recoveryIdentity;
+    if (identity == null || (_scanScope != identity.scope && _retryScope != identity.scope && !onlyInMemory)) return;
+    final removed = await state.messageRecovery.remove(identity, messageId);
+    if (!mounted || state.recoveryIdentity?.scope != identity.scope) return;
+    if (!removed && !onlyInMemory) {
+      setState(() => feedback = 'Could not remove the saved copy. Please try again.');
+      return;
+    }
+    setState(() {
+      _recoveryRecords.removeWhere((r) => r.messageId == messageId);
+      if (_recoverableDraft?.messageId == messageId) {
+        _recoverableDraft = null;
+        _recoverableFromStore = false;
+        _recoverableAlreadySent = false;
+      }
+      if (_retryMessageId == messageId) {
+        if (controller.text == _retryOriginalText) controller.clear();
+        _clearRetry();
+      }
+    });
+  }
+
+  void _restoreRecovery(RecoveryRecord record) {
+    final identity = AppStateScope.of(context).recoveryIdentity;
+    if (identity == null || _scanScope != identity.scope || _sendInProgress) return;
+    if (record.expired) {
+      setState(() {
+        _recoveryRecords.removeWhere((r) => r.messageId == record.messageId);
+        feedback = 'This earlier message has expired.';
+      });
+      return;
+    }
+    if (controller.text.isNotEmpty) {
+      setState(() => feedback = 'Finish your newer draft before restoring the earlier message.');
+      return;
+    }
+    setState(() {
+      controller.value = TextEditingValue(text: record.text,
+        selection: TextSelection.collapsed(offset: record.text.length));
+      _setRetry(record.messageId, record.text, identity.scope, fromStore: true);
+      _recoveryRecords.removeWhere((r) => r.messageId == record.messageId);
+      feedback = null;
+    });
+  }
+
   Future<void> _sendMessageNow(
     String text, {
     required int draftRevision,
@@ -23076,14 +23209,18 @@ class _ChatScreenState extends State<ChatScreen> {
     // Keep the draft until Firestore acknowledges the message write, but
     // don't make the child wait for unrelated follow-up calculations.
     bool messageWritten = false;
+    bool alreadySentDifferent = false;
     bool delivered;
+    final identity = state.recoveryIdentity;
+    final retryId = _retryScope == identity?.scope ? _retryMessageId : null;
     try {
       delivered = await state.sendMessageToConversation(
         conversationId: widget.conversationId,
         text: text,
         isFlagged: flagged,
         journeySendRoute: journeySendRoute,
-        onWriteStarted: (messageId) {
+        retryMessageId: retryId,
+        onWriteStarted: (messageId, durable) {
           if (!mounted || !isCurrent()) return;
           _checkingStatusTimer?.cancel();
           setState(() {
@@ -23092,6 +23229,7 @@ class _ChatScreenState extends State<ChatScreen> {
               messageId: messageId, text: text, revision: draftRevision,
             );
             _submittedDraft = submitted;
+            _submittedDurable = durable;
             // Keep the actual editable field mounted and focused. Move only
             // the submitted text into the in-memory recovery draft.
             submitted.clearIfCurrent(controller, _draftRevision);
@@ -23102,10 +23240,20 @@ class _ChatScreenState extends State<ChatScreen> {
           if (!mounted || !isCurrent()) return;
           // The submitted text was cleared when its write began. Never
           // clear another draft on acknowledgement.
-          setState(() => _submittedDraft = null);
+          setState(() {
+            _submittedDraft = null;
+            _submittedDurable = false;
+            _clearRetry();
+          });
           _journeyGuidanceSession.completeAttempt(delivered: true);
         },
       );
+    } on RecoveryAlreadySent {
+      alreadySentDifferent = true;
+      if (mounted && isCurrent()) {
+        setState(() => feedback = 'The earlier message was already sent. Review your edited draft before sending again.');
+      }
+      return;
     } on FirebaseException catch (error, stackTrace) {
       debugPrint('Natter message send failed: ${error.plugin}/${error.code}');
       debugPrintStack(stackTrace: stackTrace);
@@ -23113,7 +23261,9 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         feedback = messageWritten
             ? 'Message sent, but a follow-up update could not complete.'
-            : (kProfileMode
+            : retryId != null
+                ? 'Could not confirm the earlier message. Check the chat before trying again.'
+                : (kProfileMode
                   ? 'Message not sent (${error.code}). Please try again.'
                   : 'Message not sent. Please try again.');
       });
@@ -23125,7 +23275,9 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         feedback = messageWritten
             ? 'Message sent, but a follow-up update could not complete.'
-            : 'Message not sent. Please try again.';
+            : retryId != null
+                ? 'Could not confirm the earlier message. Check the chat before trying again.'
+                : 'Message not sent. Please try again.';
       });
       return;
     } finally {
@@ -23133,12 +23285,18 @@ class _ChatScreenState extends State<ChatScreen> {
         setState(() {
           final submitted = _submittedDraft!;
           _submittedDraft = null;
+          final fromStore = _submittedDurable || _retryFromStore;
+          if (identity != null && isCurrent()) _scanScope = identity.scope;
+          _submittedDurable = false;
           if (!messageWritten && isCurrent()) {
-            // Never overwrite a newer composition, even if it has the
-            // same wording. Keep a separate recovery choice if necessary.
             if (!submitted.restoreIfEmpty(controller)) {
               _recoverableDraft = submitted;
+              _recoverableFromStore = fromStore && !alreadySentDifferent;
+              _recoverableAlreadySent = alreadySentDifferent;
+            } else if (kIsWeb && !alreadySentDifferent && identity != null) {
+              _setRetry(submitted.messageId, submitted.text, identity.scope, fromStore: fromStore);
             }
+            if (alreadySentDifferent) _clearRetry();
           }
         });
       }
@@ -23185,6 +23343,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
 
       final state = AppStateScope.of(context);
+      unawaited(_scanRecovery());
 
       await state.applySpikeHeatDecay(widget.conversationId);
       await state.applyEscalationDecay(widget.conversationId);
@@ -23227,6 +23386,31 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     });
     try {
+      final identity = state.recoveryIdentity;
+      final retryId = _retryMessageId;
+      if (retryId != null) {
+        if (identity == null || _retryScope != identity.scope) return;
+        final revision = _draftRevision;
+        final evidence = await state.messageRecovery.inspect(
+          identity, () => state.recoveryIdentity, widget.conversationId, retryId,
+        );
+        if (!mounted || !isCurrent()) return;
+        if (evidence == RecoveryEvidence.acknowledged) {
+          unawaited(state.messageRecovery.remove(identity, retryId));
+          setState(() {
+            if (_draftRevision == revision && controller.text == _retryOriginalText) {
+              controller.clear();
+            }
+            _clearRetry();
+            feedback = 'Your earlier message was already sent.';
+          });
+          return;
+        }
+        if (evidence != RecoveryEvidence.absent) {
+          setState(() => feedback = 'Reconnect to check the earlier message before sending again.');
+          return;
+        }
+      }
       await _sendCheckedMessage(isCurrent);
     } catch (error, stackTrace) {
       debugPrint('Natter: send action could not finish: $error');
@@ -23306,7 +23490,7 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         feedback = "Quiet Hours are on — we’ll chat again later 🌙";
       });
-      controller.clear();
+      if (_retryMessageId == null) controller.clear();
 
       state.recordQuietHoursAttempt();
 
@@ -25598,14 +25782,26 @@ class _ChatScreenState extends State<ChatScreen> {
                                                 return;
                                               }
                                               setState(() {
-                                                _recoverableDraft?.restoreIfEmpty(controller);
+                                                final draft = _recoverableDraft;
+                                                final identity = state.recoveryIdentity;
+                                                if (draft != null && draft.restoreIfEmpty(controller) && identity != null &&
+                                                    kIsWeb && !_recoverableAlreadySent) {
+                                                  _setRetry(draft.messageId, draft.text, identity.scope, fromStore: _recoverableFromStore);
+                                                }
                                                 _recoverableDraft = null;
+                                                _recoverableAlreadySent = false;
+                                                _recoverableFromStore = false;
                                               });
                                             },
                                             child: const Text('Restore earlier draft', style: TextStyle(color: Colors.white)),
                                           ),
                                           TextButton(
-                                            onPressed: () => setState(() => _recoverableDraft = null),
+                                            onPressed: () {
+                                              final draft = _recoverableDraft;
+                                              if (draft != null) {
+                                                unawaited(_discardRecovery(draft.messageId, onlyInMemory: !_recoverableFromStore));
+                                              }
+                                            },
                                             child: const Text('Discard earlier draft', style: TextStyle(color: Colors.white70)),
                                           ),
                                         ],
@@ -25613,6 +25809,48 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ],
                                   ),
                                 ),
+                              if (_scanScope == state.recoveryIdentity?.scope && _recoveryRecords.isNotEmpty && _retryMessageId == null && _recoverableDraft == null)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Column(children: [
+                                    const Text('An earlier message is ready to restore.',
+                                      style: TextStyle(color: Colors.white70, fontSize: 12)),
+                                    Wrap(children: [
+                                      TextButton(
+                                        onPressed: _sendInProgress ? null : () {
+                                          if (_recoveryRecords.isNotEmpty) _restoreRecovery(_recoveryRecords.first);
+                                        },
+                                        child: const Text('Restore message', style: TextStyle(color: Colors.white)),
+                                      ),
+                                      TextButton(
+                                        onPressed: _sendInProgress ? null : () {
+                                          if (_recoveryRecords.isNotEmpty) unawaited(_discardRecovery(_recoveryRecords.first.messageId));
+                                        },
+                                        child: const Text('Discard recovery copy', style: TextStyle(color: Colors.white70)),
+                                      ),
+                                    ]),
+                                  ]),
+                                ),
+                              if (_scanScope == state.recoveryIdentity?.scope && _recoveryNeedsCheck && _retryMessageId == null)
+                                TextButton(
+                                  onPressed: _sendInProgress ? null : _scanRecovery,
+                                  child: const Text('Check earlier messages again',
+                                    style: TextStyle(color: Colors.white70, fontSize: 12)),
+                                ),
+                              if (_retryMessageId != null && _retryScope == state.recoveryIdentity?.scope && !_sendInProgress)
+                                Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                                  const Text('Review your restored message before sending.',
+                                    style: TextStyle(color: Colors.white70, fontSize: 12)),
+                                  TextButton(
+                                    onPressed: () {
+                                      final id = _retryMessageId;
+                                      if (id != null) unawaited(_discardRecovery(id, onlyInMemory: !_retryFromStore));
+                                    },
+                                    child: const Text('Discard', style: TextStyle(color: Colors.white70)),
+                                  ),
+                                ]),
+                              if (kIsWeb && _submittedDraft != null && !_submittedDurable)
+                                const NatterPendingMessageStatus(label: 'Keep Natter open until this sends.'),
                               if (_checkingSend)
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 6),

@@ -44,7 +44,8 @@ bool showPendingMessageStatus({
 /// Pending does not necessarily mean offline; it means the server has not
 /// acknowledged this local write. Acknowledgement is not a read receipt.
 class NatterPendingMessageStatus extends StatefulWidget {
-  const NatterPendingMessageStatus({super.key});
+  const NatterPendingMessageStatus({super.key, this.label = 'Waiting to send'});
+  final String label;
 
   @override
   State<NatterPendingMessageStatus> createState() => _NatterPendingMessageStatusState();
