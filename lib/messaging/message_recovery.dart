@@ -73,6 +73,25 @@ class RecoveryScan {
   final bool needsCheck;
 }
 
+/// A limited series of recovery checks; a fresh server-backed connection or
+/// an explicit child action can start a new series. No indefinite polling.
+class RecoveryRecheckBudget {
+  static const _delays = [
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
+  ];
+  int _attempt = 0;
+
+  Duration? get nextDelay => _attempt < _delays.length ? _delays[_attempt] : null;
+
+  void consume() {
+    if (_attempt < _delays.length) _attempt++;
+  }
+
+  void reset() => _attempt = 0;
+}
+
 class MessageRecoveryService {
   bool _suspended = false;
   int _generation = 0;

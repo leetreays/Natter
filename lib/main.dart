@@ -20,6 +20,7 @@ import 'friendship/friendship_journey_content.dart';
 import 'messaging/pending_message_presentation.dart';
 import 'messaging/message_recovery.dart';
 import 'auth/child_device_sign_out.dart';
+import 'auth/child_code_claim_attempt.dart';
 import 'navigation/natter_history_router.dart';
 import 'family/family_message_repository.dart';
 import 'avatar/own_avatar_identity.dart';
@@ -35,6 +36,17 @@ Future<User> ensureSignedIn() async {
 
   final cred = await auth.signInAnonymously();
   return cred.user!;
+}
+
+String childCodeClaimErrorMessage(Object error) {
+  if (error is ChildClaimNeedsRetry) {
+    return 'Try the same code again to finish connecting this device.';
+  }
+  if (error is ChildCodeNotRecognised) return 'That code was not recognised.';
+  if (error is FirebaseFunctionsException && error.code == 'failed-precondition') {
+    return 'This code is not ready to connect. Ask your parent to check device access.';
+  }
+  return 'Natter couldn’t finish signing in. Check your connection and try the same code again.';
 }
 
 Future<void> main() async {
@@ -4797,6 +4809,8 @@ class AppState extends ChangeNotifier {
 
   ChildSession? _childSession;
   final _childDeviceSignOut = ChildDeviceSignOut();
+  final _childCodeClaim = ChildCodeClaimAttempt();
+  bool _childClaimInProgress = false;
   final messageRecovery = MessageRecoveryService();
 
   RecoveryIdentity? get recoveryIdentity {
@@ -4940,26 +4954,55 @@ class AppState extends ChangeNotifier {
   Future<Map<String, String>?> claimChildByAccessCode(String rawCode) async {
     final code = rawCode.trim().toUpperCase();
     if (code.isEmpty) return null;
+    if (_childClaimInProgress) throw const ChildClaimNeedsRetry();
 
+    _childClaimInProgress = true;
     try {
-      final callable = functions.httpsCallable('claimChildAccessCode');
-      final response = await callable.call<Map<String, dynamic>>({
-        'accessCode': code,
-      });
-      final data = response.data;
+      final auth = FirebaseAuth.instance;
+      final current = auth.currentUser;
+      _childCodeClaim.requireCompatible(code, current?.uid);
+      if (!_childCodeClaim.reuses(code, current?.uid) || current?.isAnonymous != true) {
+        // Only a deliberate new claim abandons the previous identity. A retry
+        // after an ambiguous failure must keep the same anonymous Firebase UID.
+        await messageRecovery.reset();
+        if (auth.currentUser != null) await auth.signOut();
+        final user = await ensureSignedIn();
+        if (!user.isAnonymous) throw StateError('Child sign-in unavailable.');
+        _childCodeClaim.begin(code, user.uid);
+      }
 
-      return {
-        'parentId': (data['parentId'] ?? '').toString(),
-        'childId': (data['childId'] ?? '').toString(),
-        'childName': (data['childName'] ?? '').toString(),
-        'avatar': (data['avatar'] ?? 'owl').toString(),
-        'friendCode': (data['friendCode'] ?? '').toString(),
-      };
-    } on FirebaseFunctionsException catch (error) {
-      if (error.code == 'not-found') return null;
-      rethrow;
+      try {
+        final callable = functions.httpsCallable('claimChildAccessCode');
+        final response = await callable.call<Map<String, dynamic>>({
+          'accessCode': code,
+        });
+        final data = response.data;
+
+        return {
+          'parentId': (data['parentId'] ?? '').toString(),
+          'childId': (data['childId'] ?? '').toString(),
+          'childName': (data['childName'] ?? '').toString(),
+          'avatar': (data['avatar'] ?? 'owl').toString(),
+          'friendCode': (data['friendCode'] ?? '').toString(),
+        };
+      } on FirebaseFunctionsException catch (error) {
+        // These are definitive pre-commit rejections from the existing
+        // callable. Transport/timeouts and later hydration failures are not.
+        if (const {'not-found', 'invalid-argument', 'failed-precondition'}
+            .contains(error.code)) {
+          _childCodeClaim.clear();
+        }
+        if (error.code == 'not-found') return null;
+        rethrow;
+      }
+    } finally {
+      _childClaimInProgress = false;
     }
   }
+
+  // Do not clear an attempt merely because the callable returned: subsequent
+  // profile hydration or navigation can fail after the link was committed.
+  void finishChildCodeClaim() => _childCodeClaim.clear();
 
   Future<Map<String, String>?> findChildByFriendCode(String rawCode) async {
     final code = rawCode.trim().toUpperCase();
@@ -5350,7 +5393,7 @@ class AppState extends ChangeNotifier {
   Stream<DocumentSnapshot<Map<String, dynamic>>> conversationDocStream(
     String conversationId,
   ) {
-    return conversationsRef().doc(conversationId).snapshots();
+    return conversationsRef().doc(conversationId).snapshots(includeMetadataChanges: true);
   }
 
   DocumentReference<Map<String, dynamic>> conversationTypingPresenceRef({
@@ -7106,6 +7149,8 @@ class AppState extends ChangeNotifier {
     }, maxAttempts: 1);
 
     if (!sameSession()) throw StateError('Child session changed.');
+    QuietFreezeTrace.add('device unlink confirmed');
+    debugPrint('Natter child device release confirmed.');
   }
 
   Future<bool> signOutChildDevice() => _childDeviceSignOut.run(
@@ -7129,6 +7174,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> rememberParentDevice() async {
+    _childCodeClaim.clear();
     await messageRecovery.reset();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('device_mode', 'parent');
@@ -7160,6 +7206,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> clearRememberedDeviceMode() async {
+    _childCodeClaim.clear();
     await messageRecovery.reset();
     try {
       await FirebaseAuth.instance.signOut();
@@ -9097,6 +9144,8 @@ class _ChildJourneyCodeScreenState extends State<ChildJourneyCodeScreen> {
   String? _error;
 
   Future<void> _continue() async {
+    if (_loading) return;
+    final code = _code;
     final state = AppStateScope.of(context);
 
     setState(() {
@@ -9110,24 +9159,16 @@ class _ChildJourneyCodeScreenState extends State<ChildJourneyCodeScreen> {
         _error = 'Signing in...';
       });
 
-      await state.messageRecovery.reset();
-      final currentUser = FirebaseAuth.instance.currentUser;
-      if (currentUser != null) {
-        await FirebaseAuth.instance.signOut();
-      }
-
-      await ensureSignedIn();
-
       if (mounted) {
         setState(() {
           _status = 'Looking up code...';
         });
       }
 
-      final result = await state.claimChildByAccessCode(_code);
+      final result = await state.claimChildByAccessCode(code);
 
       if (result == null) {
-        throw Exception('That code was not recognised.');
+        throw const ChildCodeNotRecognised();
       }
 
       if (mounted) {
@@ -9166,17 +9207,21 @@ class _ChildJourneyCodeScreenState extends State<ChildJourneyCodeScreen> {
       await state.loadQuietHoursForActiveChild();
 
       if (!mounted) return;
+      state.finishChildCodeClaim();
       Navigator.pushAndRemoveUntil(
         context,
         calmRoute(childWelcomeDestination(state)),
         (_) => false,
       );
     } catch (e) {
+      // Do not log the access code, UID or profile details.
+      final kind = e is FirebaseException ? e.code : e.runtimeType.toString();
+      debugPrint('Natter child sign-in failed at ${_status ?? 'unknown stage'} ($kind)');
       if (!mounted) return;
 
       setState(() {
         _status = null;
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = childCodeClaimErrorMessage(e);
       });
     } finally {
       if (mounted) {
@@ -14953,6 +14998,8 @@ class _ChildAccessCodeScreenState extends State<ChildAccessCodeScreen> {
   }
 
   Future<void> _continue() async {
+    if (_loading) return;
+    final code = _codeController.text;
     final state = AppStateScope.of(context);
 
     setState(() {
@@ -14966,24 +15013,16 @@ class _ChildAccessCodeScreenState extends State<ChildAccessCodeScreen> {
         _error = 'Signing in...';
       });
 
-      await state.messageRecovery.reset();
-      final currentUser = FirebaseAuth.instance.currentUser;
-      if (currentUser != null) {
-        await FirebaseAuth.instance.signOut();
-      }
-
-      await ensureSignedIn();
-
       if (mounted) {
         setState(() {
           _status = 'Looking up code...';
         });
       }
 
-      final result = await state.claimChildByAccessCode(_codeController.text);
+      final result = await state.claimChildByAccessCode(code);
 
       if (result == null) {
-        throw Exception('That code was not recognised.');
+        throw const ChildCodeNotRecognised();
       }
 
       if (mounted) {
@@ -15022,17 +15061,21 @@ class _ChildAccessCodeScreenState extends State<ChildAccessCodeScreen> {
       await state.loadQuietHoursForActiveChild();
 
       if (!mounted) return;
+      state.finishChildCodeClaim();
       Navigator.pushAndRemoveUntil(
         context,
         calmRoute(childWelcomeDestination(state)),
         (_) => false,
       );
     } catch (e) {
+      // Do not log the access code, UID or profile details.
+      final kind = e is FirebaseException ? e.code : e.runtimeType.toString();
+      debugPrint('Natter child sign-in failed at ${_status ?? 'unknown stage'} ($kind)');
       if (!mounted) return;
 
       setState(() {
         _status = null;
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = childCodeClaimErrorMessage(e);
       });
     } finally {
       if (mounted) {
@@ -22589,6 +22632,11 @@ class _ChatScreenState extends State<ChatScreen> {
   List<RecoveryRecord> _recoveryRecords = [];
   bool _recoveryNeedsCheck = false;
   bool _recoveryScanning = false;
+  bool _recoveryServerReady = false;
+  bool _recoveryRescanAfterSend = false;
+  final _recoveryRecheckBudget = RecoveryRecheckBudget();
+  Timer? _recoveryRecheckTimer;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _recoveryConnection;
   bool _submittedDurable = false;
   bool _retryFromStore = false, _recoverableFromStore = false, _recoverableAlreadySent = false;
   String? _scanScope, _retryMessageId, _retryOriginalText, _retryScope;
@@ -23081,6 +23129,19 @@ class _ChatScreenState extends State<ChatScreen> {
     if (identical(_chatStreamOwner, owner)) return;
     _chatStreamOwner = owner;
     _conversationStream = owner.conversationDocStream(widget.conversationId);
+    _recoveryConnection?.cancel();
+    _recoveryServerReady = false;
+    if (kIsWeb) {
+      _recoveryConnection = _conversationStream.listen((snapshot) {
+        final ready = !snapshot.metadata.isFromCache &&
+            !snapshot.metadata.hasPendingWrites;
+        final recovered = ready && !_recoveryServerReady;
+        _recoveryServerReady = ready;
+        if (recovered) _scheduleRecoveryRecheck(restart: true);
+      }, onError: (Object error) {
+        _recoveryServerReady = false;
+      });
+    }
     _chatMessagesStream = owner.conversationMessagesStream(
       widget.conversationId,
     );
@@ -23116,6 +23177,23 @@ class _ChatScreenState extends State<ChatScreen> {
     _retryFromStore = false;
   }
 
+  // Retry only a genuinely unconfirmed check, not every snapshot or send.
+  // A new server-backed connection restarts a small bounded retry budget.
+  // Keep manual checking available if the server still cannot confirm.
+  void _scheduleRecoveryRecheck({bool restart = false}) {
+    if (restart) _recoveryRecheckBudget.reset();
+    if (!mounted || !_recoveryNeedsCheck || _recoveryScanning ||
+        _sendInProgress || _recoveryRecheckTimer != null) return;
+    final delay = _recoveryRecheckBudget.nextDelay;
+    if (delay == null) return;
+    _recoveryRecheckTimer = Timer(delay, () {
+      _recoveryRecheckTimer = null;
+      if (!mounted || !_recoveryNeedsCheck || _recoveryScanning || _sendInProgress) return;
+      _recoveryRecheckBudget.consume();
+      unawaited(_scanRecovery());
+    });
+  }
+
   Future<void> _scanRecovery() async {
     if (!kIsWeb || !mounted || _recoveryScanning || _sendInProgress) return;
     final state = AppStateScope.of(context);
@@ -23126,14 +23204,29 @@ class _ChatScreenState extends State<ChatScreen> {
       final scan = await state.messageRecovery.scan(
         identity, () => state.recoveryIdentity, widget.conversationId,
       );
-      if (!mounted || _sendInProgress || state.recoveryIdentity?.scope != identity.scope) return;
+      if (!mounted || state.recoveryIdentity?.scope != identity.scope) return;
+      if (_sendInProgress) {
+        _recoveryRescanAfterSend = true;
+        return;
+      }
       setState(() {
         _scanScope = identity.scope;
         _recoveryRecords = scan.records.where((r) => r.messageId != _retryMessageId &&
             r.messageId != _recoverableDraft?.messageId).toList();
         _recoveryNeedsCheck = scan.needsCheck;
       });
-    } finally { _recoveryScanning = false; }
+    } finally {
+      _recoveryScanning = false;
+      if (mounted && state.recoveryIdentity?.scope == identity.scope) {
+        if (_recoveryNeedsCheck) {
+          _scheduleRecoveryRecheck();
+        } else {
+          _recoveryRecheckTimer?.cancel();
+          _recoveryRecheckTimer = null;
+          _recoveryRecheckBudget.reset();
+        }
+      }
+    }
   }
 
   Future<void> _discardRecovery(String messageId, {bool onlyInMemory = false}) async {
@@ -23422,10 +23515,18 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     } finally {
       _checkingStatusTimer?.cancel();
-      if (mounted) setState(() {
-        _sendInProgress = false;
-        _checkingSend = false;
-      });
+      if (mounted) {
+        setState(() {
+          _sendInProgress = false;
+          _checkingSend = false;
+        });
+        if (_recoveryRescanAfterSend) {
+          _recoveryRescanAfterSend = false;
+          unawaited(_scanRecovery());
+        } else if (_recoveryNeedsCheck) {
+          _scheduleRecoveryRecheck(restart: true);
+        }
+      }
     }
   }
 
@@ -23953,6 +24054,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollController.dispose();
     _stallTimer?.cancel();
     _checkingStatusTimer?.cancel();
+    _recoveryRecheckTimer?.cancel();
+    _recoveryConnection?.cancel();
     controller.removeListener(_trackDraftRevision);
     controller.dispose();
     _bannerTimer?.cancel();
@@ -25833,7 +25936,10 @@ class _ChatScreenState extends State<ChatScreen> {
                                 ),
                               if (_scanScope == state.recoveryIdentity?.scope && _recoveryNeedsCheck && _retryMessageId == null)
                                 TextButton(
-                                  onPressed: _sendInProgress ? null : _scanRecovery,
+                                  onPressed: _sendInProgress ? null : () {
+                                    _recoveryRecheckBudget.reset();
+                                    unawaited(_scanRecovery());
+                                  },
                                   child: const Text('Check earlier messages again',
                                     style: TextStyle(color: Colors.white70, fontSize: 12)),
                                 ),
