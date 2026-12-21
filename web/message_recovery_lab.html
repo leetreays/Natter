@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Natter • Message Recovery Lab</title>
+<style>
+  :root{color-scheme:dark;font:16px/1.55 system-ui,sans-serif;background:#08152d;color:#eef4ff}
+  body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top,#253661,#08152d 65%)}
+  main{max-width:660px;margin:auto;padding:24px 20px 48px}
+  h1{font-size:1.7rem;line-height:1.2;margin:18px 0 8px}
+  p{color:#bdcbe4}
+  article{background:#14233f;border:1px solid #344867;border-radius:20px;padding:20px}
+  button{font:inherit;font-weight:700;color:#09263a;background:#a4d35a;border:0;border-radius:40px;padding:12px 20px;width:100%}
+  button:disabled{opacity:.55}
+  #summary{font-size:1.2rem;color:#d8eaff;font-weight:800}
+  ol{padding-left:1.5em;list-style-position:outside}
+  li{padding:8px 4px;border-bottom:1px solid #35445d}
+  .pass{color:#a4d35a}.fail{color:#ffabcd}
+  .muted{font-size:.87rem;color:#b7c5df}
+  .brand{font-weight:800;letter-spacing:.06em;color:#d6e7ff}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">Natter <span style="color:#66c5ff">●</span> <span style="color:#ff83b0">●</span> <span style="color:#a4d35a">●</span></div>
+  <h1>Message Recovery Lab</h1>
+  <p>Browser storage privacy and persistence checks using fictional test text only. This lab does not connect to Firebase or access any Natter conversations.</p>
+  <article>
+    <button id="run">Run recovery checks</button>
+    <p id="summary" role="status" aria-live="polite">Ready.</p>
+    <ol id="results"></ol>
+    <p id="end" class="muted">The first check automatically reloads this page to verify the encrypted record survives a full refresh.</p>
+  </article>
+  <p class="muted">Development-only fixture. The lab uses its own isolated database and removes the synthetic records after testing.</p>
+</main>
+<script src="message_recovery_store.js"></script>
+<script>
+(async () => {
+  'use strict';
+  const button = document.getElementById('run');
+  const summary = document.getElementById('summary');
+  const results = document.getElementById('results');
+  const end = document.getElementById('end');
+  const R = window.NatterMessageRecovery;
+  const DB = 'natter-message-recovery-lab-v1';
+  const A = JSON.stringify(['test-auth-a','test-parent-a','test-child-a']);
+  const B = JSON.stringify(['test-auth-b','test-parent-b','test-child-b']);
+  const chat = 'test-conversation';
+  const sample = id => ({messageId:id, conversationId:chat,
+    text:'Fictional recovery message 🌱'});
+  let store, total = 0, passed = 0, failed = 0, clock = Date.now();
+
+  function check(condition, reason) {
+    if (!condition) throw Error(reason || 'Expectation did not match');
+  }
+  async function test(label, fn) {
+    total++;
+    const item = document.createElement('li');
+    item.textContent = label + ' — checking…';
+    results.append(item);
+    try {
+      await fn();
+      item.textContent = label + ' — PASS';
+      item.className = 'pass';
+      passed++;
+    } catch (error) {
+      item.textContent = label + ' — FAIL: ' +
+        (error instanceof Error ? error.message : 'unexpected error');
+      item.className = 'fail';
+      failed++;
+    }
+    summary.textContent = passed + ' / ' + total + ' passed';
+  }
+  function raw(write) {
+    return new Promise((resolve,reject) => {
+      const req = indexedDB.open(DB,1);
+      req.onerror = () => reject(Error('Lab database unavailable'));
+      req.onsuccess = () => {
+        const db = req.result;
+        let result;
+        const tx = db.transaction(['owner','pending'],write?'readwrite':'readonly');
+        const owner = tx.objectStore('owner').get('current');
+        const rows = tx.objectStore('pending').getAll();
+        rows.onsuccess = () => {
+          result = {owner:owner.result, rows:rows.result};
+          if (write && result.rows.length) {
+            const row = result.rows[0];
+            new Uint8Array(row.ciphertext)[0] ^= 1;
+            tx.objectStore('pending').put(row);
+          }
+        };
+        tx.oncomplete = () => {db.close();resolve(result);};
+        tx.onabort = () => {db.close();reject(Error('Lab inspection failed'));};
+      };
+    });
+  }
+  function deleteLab() {
+    return new Promise((resolve,reject) => {
+      const req = indexedDB.deleteDatabase(DB);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(Error('Unable to clear lab data'));
+      req.onblocked = () => reject(Error('Close other open lab tabs and try again'));
+    });
+  }
+  async function firstPhase() {
+    button.disabled = true;
+    results.replaceChildren();
+    summary.textContent = 'Saving a fictional encrypted message before refresh…';
+    try {
+      if (!R) throw Error('Recovery script not loaded');
+      await deleteLab();
+      store = R.createStore({dbName:DB});
+      check(await store.activate(A), 'Could not activate a test scope');
+      check(await store.save(A,sample('reload-fixture')), 'Could not encrypt and save');
+      await store.close();
+      location.hash = 'resume';
+      location.reload();
+    } catch (error) {
+      summary.textContent = 'Unable to start: ' + error.message;
+      button.disabled = false;
+    }
+  }
+  async function secondPhase() {
+    button.disabled = true;
+    summary.textContent = 'Checking after a full page reload…';
+    try {
+      store = R.createStore({dbName:DB, now:() => clock});
+      await test('1. Record survives a full browser refresh', async () => {
+        const data = await store.list(A,chat);
+        check(data.length===1 && data[0].messageId==='reload-fixture' &&
+          data[0].text===sample('reload-fixture').text, 'Expected the original message exactly once');
+      });
+      await test('2. Stored data is ciphertext; key is non-exportable', async () => {
+        const state = await raw();
+        check(state.owner && state.owner.key.extractable===false &&
+          state.owner.key.algorithm.name==='AES-GCM' && state.rows.length===1,
+          'Missing encrypted row or private key');
+        const row = state.rows[0];
+        check(!('text' in row) && !('conversationId' in row) &&
+          row.ciphertext instanceof ArrayBuffer && row.iv.length===12,
+          'Unexpected plaintext fields or invalid encryption');
+        let rejected = false;
+        try { await crypto.subtle.exportKey('raw',state.owner.key); } catch (_) { rejected = true; }
+        check(rejected,'Key unexpectedly exportable');
+      });
+      await test('3. A different account cannot read or write this scope', async () => {
+        check((await store.list(B,chat)).length===0,'Other scope read a record');
+        check(await store.save(B,sample('wrong-scope'))===false,'Other scope wrote a record');
+        check(await store.remove(B,'reload-fixture')===false,'Other scope could discard');
+      });
+      await test('4. A different friendship cannot recover the record', async () => {
+        check((await store.list(A,'another-conversation')).length===0,'Conversation was not isolated');
+      });
+      await test('5. Same message ID is not overwritten or duplicated', async () => {
+        check(await store.save(A,sample('reload-fixture'))===false,'Unexpected duplicate accepted');
+        check((await store.list(A,chat)).length===1,'Duplicate displayed');
+      });
+      await test('6. Acknowledgement removal deletes the recovery record', async () => {
+        check(await store.remove(A,'reload-fixture'),'Could not remove acknowledged record');
+        check((await store.list(A,chat)).length===0,'Record remained after removal');
+      });
+      await test('7. Expired records are removed after 24 hours', async () => {
+        check(await store.save(A,sample('expiry-fixture')),'Could not save expiry fixture');
+        clock += R.DAY_MS;
+        check((await store.list(A,chat)).length===0,'Expired record returned');
+        check((await raw()).rows.length===0,'Expired ciphertext not pruned');
+      });
+      await test('8. Account switch removes the previous key and records', async () => {
+        check(await store.save(A,sample('old-owner')),'Could not save switch fixture');
+        const before = await raw();
+        check(await store.activate(B),'Could not activate the new scope');
+        const after = await raw();
+        check(after.owner.scope===B && after.owner.epoch!==before.owner.epoch &&
+          after.rows.length===0 && (await store.list(A,chat)).length===0,
+          'Old data/key remained after switch');
+      });
+      await test('9. Sign-out purge prevents stale writes', async () => {
+        check(await store.save(B,sample('sign-out-fixture')),'Could not save sign-out fixture');
+        check(await store.purge(B),'Could not purge');
+        const after = await raw();
+        check(!after.owner && after.rows.length===0,'Key or ciphertext survived purge');
+        check(await store.save(B,sample('after-purge'))===false,'Stale session wrote after purge');
+      });
+      await test('10. Corrupted ciphertext cannot be recovered as a message', async () => {
+        check(await store.activate(A),'Could not re-activate fixture');
+        check(await store.save(A,sample('tamper-fixture')),'Could not store tamper fixture');
+        await raw(true);
+        let rejected = false;
+        try { await store.list(A,chat); } catch (_) { rejected = true; }
+        check(rejected,'Corrupted record accepted');
+      });
+    } catch (error) {
+      failed++;
+      summary.textContent = 'Lab could not complete: ' + error.message;
+    } finally {
+      try {
+        if (store) await store.close();
+        await deleteLab();
+        end.textContent = 'Fictional lab database removed. No live accounts or messages accessed.';
+      } catch (_) {
+        failed++;
+        end.textContent = 'Lab cleanup could not be confirmed. Close other open lab tabs and re-run.';
+      }
+      history.replaceState(null,'',location.pathname+location.search);
+      button.disabled = false;
+      summary.textContent = passed + ' / 10 passed' + (failed ? ' — needs review' : ' — all checks passed');
+      summary.className = failed ? 'fail' : 'pass';
+    }
+  }
+  button.addEventListener('click',firstPhase);
+  if (location.hash === '#resume') await secondPhase();
+})();
+</script>
+</body>
+</html>

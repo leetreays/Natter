@@ -2,6 +2,14 @@
 
 This is a curated decision record, not a transcript.
 
+## 21 December 2026 — Narrow message recovery store
+
+**Decision:** Founder approves a temporary, encrypted, browser-local recovery store for submitted messages whose server acknowledgement has not been confirmed, with provisional 24-hour retention and explicit review/retry after app closure. This is not blanket conversation caching, automatic resend, or a new source of message truth.
+
+**Consequences:** Verify browser storage and key isolation with fictional fixtures first; activation must follow authoritative child ownership and cleanup must be tied to sign-out/switch. Reconcile the original message ID against Firestore before retry, retain existing guidance/block/Quiet Hours. No plaintext storage fallback; expiry is enforced when the browser store is accessed (not a guaranteed wall-clock deletion while closed). Same-origin scripts/device access remain risks; external family launch requires security/privacy review. See MESSAGE_RECOVERY.md.
+
+---
+
 ## 2026 — Product principles consolidated
 
 ### Decision
