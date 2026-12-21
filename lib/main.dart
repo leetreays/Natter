@@ -18,6 +18,7 @@ import 'friendship_moment_notice.dart';
 import 'friendship/friendship_stage_icon.dart';
 import 'friendship/friendship_journey_content.dart';
 import 'messaging/pending_message_presentation.dart';
+import 'auth/child_device_sign_out.dart';
 import 'navigation/natter_history_router.dart';
 import 'family/family_message_repository.dart';
 import 'avatar/own_avatar_identity.dart';
@@ -4794,6 +4795,7 @@ class AppState extends ChangeNotifier {
   String get myFriendCode => activeChildFriendCode ?? 'NAT-0000';
 
   ChildSession? _childSession;
+  final _childDeviceSignOut = ChildDeviceSignOut();
 
   ChildSession? get childSession => _childSession;
 
@@ -7036,20 +7038,41 @@ class AppState extends ChangeNotifier {
 
   Future<void> unlinkActiveChildDevice() async {
     QuietFreezeTrace.add('device unlink requested');
-    if (!hasActiveChildSession) {
-      throw Exception('No active child session found.');
+    final session = childSession;
+    final user = FirebaseAuth.instance.currentUser;
+    final uid = user?.uid;
+    if (session == null || user == null || !user.isAnonymous ||
+        uid == null || uid == session.parentId) {
+      throw StateError('No active child session found.');
     }
 
-    await FirebaseFirestore.instance
-        .collection('parents')
-        .doc(activeParentId!)
-        .collection('children')
-        .doc(activeChildId!)
-        .set({
-          'linkedDevice': false,
-          'linkedAuthUid': null,
-        }, SetOptions(merge: true));
+    bool sameSession() => identical(childSession, session) &&
+        FirebaseAuth.instance.currentUser?.uid == uid;
+    final firestore = FirebaseFirestore.instance;
+    final ref = firestore.collection('parents').doc(session.parentId)
+        .collection('children').doc(session.childId);
+
+    // A transaction requires a server connection. Unlike an ordinary
+    // offline-queued write, it must confirm the release before local sign-out.
+    await firestore.runTransaction<void>((transaction) async {
+      if (!sameSession()) throw StateError('Child session changed.');
+      final snapshot = await transaction.get(ref);
+      if (!sameSession() || snapshot.data()?['linkedAuthUid'] != uid) {
+        throw StateError('Child device could not be verified.');
+      }
+      transaction.update(ref, {
+        'linkedDevice': false,
+        'linkedAuthUid': null,
+      });
+    }, maxAttempts: 1);
+
+    if (!sameSession()) throw StateError('Child session changed.');
   }
+
+  Future<bool> signOutChildDevice() => _childDeviceSignOut.run(
+    release: unlinkActiveChildDevice,
+    clearLocalSession: clearRememberedDeviceMode,
+  );
 
   Future<void> hydrateChildRiteStateFromFirestore() async {
     final source = ownAvatarSource;
@@ -15374,15 +15397,26 @@ class HomeScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 TextButton(
                   onPressed: () async {
-                    await AppStateScope.of(context).clearRememberedDeviceMode();
+                    final state = AppStateScope.of(context);
+                    try {
+                      if (state.hasActiveChildSession) {
+                        if (!await state.signOutChildDevice()) return;
+                      } else {
+                        await state.clearRememberedDeviceMode();
+                      }
+                      if (!context.mounted) return;
 
-                    if (!context.mounted) return;
-
-                    Navigator.pushAndRemoveUntil(
-                      context,
-                      calmRoute(const GatewayScreen()),
-                      (_) => false,
-                    );
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        calmRoute(const GatewayScreen()),
+                        (_) => false,
+                      );
+                    } catch (_) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text(childSignOutRetryMessage)),
+                      );
+                    }
                   },
                   child: const Text(
                     'Reset this device',
@@ -20001,6 +20035,7 @@ class ChatsScreen extends StatefulWidget {
 }
 
 class _ChatsScreenState extends State<ChatsScreen> {
+  bool _leavingChildSpace = false;
   AppState? _streamOwner;
   String? _streamParentId;
   String? _streamChildId;
@@ -22036,7 +22071,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             bottom: 16,
             child: SafeArea(
               child: GestureDetector(
-                onTap: () async {
+                onTap: _leavingChildSpace ? null : () async {
                   final shouldExit = await showDialog<bool>(
                     context: context,
                     barrierDismissible: true,
@@ -22092,30 +22127,30 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     },
                   );
 
-                  if (shouldExit != true) return;
-                  if (!context.mounted) return;
+                  if (shouldExit != true || !context.mounted ||
+                      _leavingChildSpace) return;
 
+                  setState(() => _leavingChildSpace = true);
                   try {
                     final state = AppStateScope.of(context);
-
-                    await state.unlinkActiveChildDevice();
-                    await state.clearRememberedDeviceMode();
-
-                    if (!context.mounted) return;
+                    final completed = await state.signOutChildDevice();
+                    if (!completed || !context.mounted) return;
 
                     Navigator.pushAndRemoveUntil(
                       context,
                       calmRoute(const FamilyJourneyWelcomeScreen()),
                       (_) => false,
                     );
-                  } catch (e) {
+                  } catch (_) {
                     if (!context.mounted) return;
 
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Could not reset this device: $e'),
+                      const SnackBar(
+                        content: Text(childSignOutRetryMessage),
                       ),
                     );
+                  } finally {
+                    if (mounted) setState(() => _leavingChildSpace = false);
                   }
                 },
                 child: Container(
@@ -22131,11 +22166,21 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       ),
                     ],
                   ),
-                  child: const Icon(
-                    Icons.logout_rounded,
-                    color: Colors.white,
-                    size: 18,
-                  ),
+                  child: _leavingChildSpace
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                            semanticsLabel: 'Signing out',
+                          ),
+                        )
+                      : const Icon(
+                          Icons.logout_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
                 ),
               ),
             ),
