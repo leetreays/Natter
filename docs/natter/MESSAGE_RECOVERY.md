@@ -38,3 +38,7 @@ Founder B–E accepted on device; A inconsistent: stale Check earlier messages a
 
 ## V1.3 founder acceptance — 22 December 2026
 A–E passed. F requires controlled true-tab-closure retest: founder observed message send on re-entry with connection restored, without restore/discard. Source check confirms recovery scan is read/reconcile only; explicit restore populates composer and actual retry follows send action. Existing live-tab queue can still acknowledge normally. Do not infer automatic restart replay or successful full-closure recovery from this observation. Recheck recipient timing before/after closing the actual browser tab while offline and before opening a fresh tab; do not sign out, clear storage or use real child data. No source changes; acceptance remains open.
+
+
+### Controlled closure retest — 22 December 2026
+Founder saw Restore message on re-entry after following actual-tab-closure test; Codespaces also stopped and restarted because of inactivity. No simultaneous recipient observation was possible on the single test device. The restore-prompt path is observed working (A–E already passed), consistent with the verified-scope local recovery design surviving a development-server restart. The final receipt count and recipient timing were not separately reported; do not represent as simultaneous two-device/exactly-once verification. Keep the explicit restore/send and discard design, no auto replay or further application edits from this evidence. Full automated regression/build and wider isolation/denial/restart checks remain before integration.
