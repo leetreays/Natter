@@ -54,3 +54,7 @@ Founder reported green tick for the chained dependency resolution, all Flutter t
 
 ### Controlled web integration — 22 December 2026
 Founder confirmed final packaging check and explicitly approved existing fictional-account development-app deployment. PR #20 merged at afae641764fd5807c4cf621ddd82610ab7bd1cfc, tree exactly matching reviewed candidate. GitHub Pages workflow run 51097090631 succeeded; no Firebase deployment/change. Assistant could not retrieve public URL directly, founder smoke test pending. Lab stays in tools, not web. Preserve wider independent timing, genuine rejection, multi-tab/isolation, safety, Home and compliance verification; no external family or real-child use. Issue #17 stays open.
+
+
+### Online smoke checkpoint — 22 December 2026
+Founder tested the existing deployed development app and reports everything seems to be working well; online development integration checkpoint accepted. No additional detailed case output or simultaneous recipient timing supplied. Keep existing limitations and issue #17 open for wider rejection/isolation/Home and safety verification; no real-family availability or further deployment authorised.
