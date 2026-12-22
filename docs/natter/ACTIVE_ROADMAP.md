@@ -4,13 +4,19 @@
 
 This is a prioritisation document, not a release commitment.
 
+## Launch-focused delivery — 17 December 2026
+
+Founder prioritises efficient progress to official deployment. See [V1_LAUNCH_PLAN.md](V1_LAUNCH_PLAN.md) for proposed essential scope, deferred enhancements, initial code audit, safety/legal gates and pilot/public release distinction. Keep age-adaptive design review short and evidence-led; proceed to messaging reliability and security/safeguarding readiness rather than another lengthy visual cycle. No new age-specific theme or artwork required without evidence. Launch gate decisions remain subject to founder approval and qualified review.
+
 ## Current delivery sequence — 14 December 2026
 
 **Completed:** Identity & Belonging (PR #18) merged and deployed to GitHub Pages on 13 December; founder confirmed latest features online. All six characters, 162 variants, optional character creation and personalised ceremony accepted; 391 automated checks and 14/14 whole-app acceptance recorded. Development remains fictional-data only; public launch remains a separate decision.
 
-**Proposed next visual workstream — Friendship Journey: Visual Evolution (DX-07).** Founder screenshots on 14 December identify two connected issues: legacy emoji-style friendship icons clash with bespoke characters on Chats, and the child Friendship Journey retains older blue backgrounds/cards/path styling. Treat UX-25 and UX-26 together as high child-facing visual priority (P2 polish/design, not a reliability blocker). Suggested sequence: inventory current stage/milestone mappings; design a bespoke growth-themed Natter icon family and approve at chat-list/timeline sizes; refresh child Journey using established night-sky/aurora, glass surfaces, navigation and typography; reuse icons wherever relevant, including parent surfaces after checking consistency. Keep current relationship logic, privacy and historical data intact; verify apparent stage/label mismatch separately rather than assume a defect. No competitive progression or message-volume rewards. Approve concepts before implementing; smaller online integration checkpoint after acceptance.
+**Completed — Friendship & Connection (child Friendship Journey: Visual Evolution, DX-07 / UX-25–26 child scope).** PR #19 merged 17 December and Pages build/deploy succeeded; founder confirmed online visuals. Five botanical stages in compact and large variants, modern child Journey, current stage consistency, centred event markers and eight meaningful-moment illustrations accepted (19/19 creative checks, plus alignment). Full Flutter regression and release build succeeded. Parent visual harmonisation and deeper friendship intelligence remain separate follow-ups, not part of this release.
 
-**Parallel reliability priority:** Offline/pending and rejected delivery (UX-02/03, issue #17), plus offline/loading verification (UX-24), remain P1 and should not be displaced by cosmetic work. Graduation and Kindness Engine remain separate larger product workstreams.
+**Next strategic design review:** Age-adaptive Natter (see 17 December proposal below). Assess how current Chats, identity, coaching/onboarding and Journey feel across primary-to-secondary transition and early adolescence before committing to new artwork or target-age changes. Preserve accepted visual identity and safeguarding; do not build a separate product or infer maturity from visual choice.
+
+**Parallel reliability priority:** Offline/pending and closure recovery V1.3 founder functional acceptance 6/6 on 22 December (including single observed final exactly-once receipt); freeze refinement and advance to full regression/build and controlled integration review, not public release. Genuine server rejection, broader isolation/races, independent recipient timing and offline/loading verification (UX-02/03, UX-24, issue #17) remain P1. Graduation and Kindness Engine remain separate larger product workstreams.
 
 **Refinement register:** [UX_REFINEMENT_REGISTER.md](UX_REFINEMENT_REGISTER.md) consolidates historical deferred UI/UX items, verification checks, accepted work and release gates. Maintain stable IDs and status; review before every release. Offline/pending delivery issue #17 remains a priority after avatar work. The previous sequence below is historical.
 
