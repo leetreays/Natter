@@ -16,7 +16,7 @@ Founder prioritises efficient progress to official deployment. See [V1_LAUNCH_PL
 
 **Next strategic design review:** Age-adaptive Natter (see 17 December proposal below). Assess how current Chats, identity, coaching/onboarding and Journey feel across primary-to-secondary transition and early adolescence before committing to new artwork or target-age changes. Preserve accepted visual identity and safeguarding; do not build a separate product or infer maturity from visual choice.
 
-**Parallel reliability priority:** Offline/pending and rejected delivery (UX-02/03, issue #17), plus offline/loading verification (UX-24), remain P1 and should not be displaced by cosmetic work. Graduation and Kindness Engine remain separate larger product workstreams.
+**Parallel reliability priority:** Offline/pending and closure recovery V1.3 founder functional acceptance 6/6 on 22 December (including single observed final exactly-once receipt); freeze refinement and advance to full regression/build and controlled integration review, not public release. Genuine server rejection, broader isolation/races, independent recipient timing and offline/loading verification (UX-02/03, UX-24, issue #17) remain P1. Graduation and Kindness Engine remain separate larger product workstreams.
 
 **Refinement register:** [UX_REFINEMENT_REGISTER.md](UX_REFINEMENT_REGISTER.md) consolidates historical deferred UI/UX items, verification checks, accepted work and release gates. Maintain stable IDs and status; review before every release. Offline/pending delivery issue #17 remains a priority after avatar work. The previous sequence below is historical.
 

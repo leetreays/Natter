@@ -18,7 +18,7 @@ Compiled from the current conversation, retrieved excerpts/summaries from earlie
 | ID | Area | Requested refinement / acceptance outcome | Status | Priority | Origin |
 |---|---|---|---|---|---|
 | UX-01 | Chats | Distinguish whole-list loading from a single chat reconnecting. Keep existing full-list loading card; for partial recovery use discreet list-level progress below confirmed chats. No friendship-specific block cue. | Open | P2 | 13 Dec, Recovery V2 acceptance |
-| UX-02 | Sending | Clearly communicate offline/pending/acknowledged/failed delivery using actual write state. Avoid draft plus pending bubble appearing duplicated; preserve unsent text and exactly-once delivery. | Open | P1 | 11 Nov; GitHub issue #17 |
+| UX-02 | Sending | Clearly communicate offline/pending/acknowledged/failed delivery using actual write state. Avoid draft plus pending bubble appearing duplicated; preserve unsent text and exactly-once delivery. V1.3 founder functional acceptance (22 Dec), including recovery after closure and one final receipt; full regression/build and wider timing/isolation/rejection verification outstanding. | Verify | P1 | 11 Nov; GitHub issue #17 |
 | UX-03 | Sending | Friendly feedback and recovery for genuine server rejection; test no lost drafts and no duplicate send. Coordinate with UX-02. | Open | P1 | 11 Nov, PR #16 follow-up |
 | UX-04 | Chats | Verify live conversation ordering when a message arrives, not only after reopening; preserve unread state and Home position. | Verify | P2 | 9 Oct; one-device/Quiet Hours constraint |
 | UX-05 | Chats | Verify long names in pending/new-friend cards, compact Connect-blue notice, and empty/pending-state layout on small screens. | Verify | P2 | 7–11 Oct |

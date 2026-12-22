@@ -42,3 +42,7 @@ A–E passed. F requires controlled true-tab-closure retest: founder observed me
 
 ### Controlled closure retest — 22 December 2026
 Founder saw Restore message on re-entry after following actual-tab-closure test; Codespaces also stopped and restarted because of inactivity. No simultaneous recipient observation was possible on the single test device. The restore-prompt path is observed working (A–E already passed), consistent with the verified-scope local recovery design surviving a development-server restart. The final receipt count and recipient timing were not separately reported; do not represent as simultaneous two-device/exactly-once verification. Keep the explicit restore/send and discard design, no auto replay or further application edits from this evidence. Full automated regression/build and wider isolation/denial/restart checks remain before integration.
+
+
+### V1.3 functional acceptance confirmed — 22 December 2026
+Founder confirmed the restored message appeared exactly once on the receiving account at the final check. A–F accepted for observed real-device functional behaviours. Single-device timing limitation and Codespaces restart qualification remain; this is not independent simultaneous two-device, adversarial or comprehensive delivery verification. Freeze current candidate, run full automated regression and production-equivalent build, retain broader safety/isolation/denial gates and remove lab page before any proposed main integration. No app code or deployment changes.
