@@ -58,6 +58,8 @@ Historical defaults were approximately 20:00–07:00.
 
 ## Friendship data
 
+Development checkpoint (22 December 2026): `friend_requests/{requestId}` has a scoped read policy in the reviewed Batch 1 rules candidate: linked sending/receiving children, plus the receiving parent for pending approvals for their existing child. Client mutations remain denied; established callable workflow remains authoritative. Existing queries use both parent and child identifiers and the parent inbox additionally uses pending status. This is repository state, not evidence of live deployment.
+
 A deliberate architectural direction was to make the friendship document the relationship-level source of truth.
 
 Known relationship information includes concepts such as:

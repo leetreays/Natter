@@ -2,6 +2,14 @@
 
 This is a curated decision record, not a transcript.
 
+## 22 December 2026 — Request privacy, development candidate
+
+**Decision:** Founder approves the reviewed Batch 1 development integration. Current linked sending/receiving children can read only requests in which they participate; receiving parents have pending approval visibility for their own existing child. No additional sending-parent visibility; mutations stay in the existing authorised callable workflow. Preserve the current approval model and child/parent privacy promise. This does not settle future relationship lifecycle or multi-family consent policy.
+
+**Consequences:** Retain three existing application queries; verify both permitted and denied operations in isolated synthetic emulators. No live backend release until separately approved with evidence. See CURRENT_WORK.md for scope and test provenance.
+
+---
+
 ## 21 December 2026 — Narrow message recovery store
 
 **Decision:** Founder approves a temporary, encrypted, browser-local recovery store for submitted messages whose server acknowledgement has not been confirmed, with provisional 24-hour retention and explicit review/retry after app closure. This is not blanket conversation caching, automatic resend, or a new source of message truth.

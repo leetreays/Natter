@@ -22,7 +22,16 @@ import {
   where,
 } from 'firebase/firestore';
 
-const projectId = 'natter-firestore-rules-test';
+const projectId = 'demo-natter-rules';
+const host = '127.0.0.1';
+const port = 18080;
+if (process.env.FIRESTORE_EMULATOR_HOST !== `${host}:${port}` ||
+    process.env.GCLOUD_PROJECT !== projectId ||
+    process.env.GOOGLE_CLOUD_PROJECT !== projectId ||
+    process.env.FIREBASE_EMULATOR_HUB) {
+  throw new Error('Use npm run test:firestore-rules with the isolated emulator.');
+}
+
 const conversationId = 'child-a_child-b';
 const reversedConversationId = 'child-b_child-a';
 const newlyLinkedConversationId = 'child-b_child-d';
@@ -274,6 +283,7 @@ before(async () => {
   testEnvironment = await initializeTestEnvironment({
     projectId,
     firestore: {
+      host, port,
       rules: readFileSync('firestore.rules', 'utf8'),
     },
   });
@@ -2279,5 +2289,137 @@ describe('child access-code records', () => {
   test('a client cannot get an exact access code', async () => {
     const db = firestoreFor('signed-in-auth');
     await assertFails(getDoc(doc(db, 'child_access_codes/ACCESS-D')));
+  });
+});
+
+describe('friend request privacy', () => {
+  const pending = {
+    requesterParentId: 'parent-a', requesterChildId: 'child-a',
+    recipientParentId: 'parent-b', recipientChildId: 'child-b',
+    status: 'pending', createdAt: new Date('2026-09-01T00:00:00Z'),
+  };
+  const request = (db, id = 'a-b') => doc(db, 'friend_requests', id);
+
+  // Match the two child listeners and the receiving parent's approval query.
+  const outgoing = (db) => query(collection(db, 'friend_requests'),
+    where('requesterParentId', '==', 'parent-a'),
+    where('requesterChildId', '==', 'child-a'));
+  const incoming = (db) => query(collection(db, 'friend_requests'),
+    where('recipientParentId', '==', 'parent-b'),
+    where('recipientChildId', '==', 'child-b'));
+  const approvals = (db) => query(incoming(db),
+    where('status', '==', 'pending'), orderBy('createdAt', 'desc'));
+
+  beforeEach(async () => {
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      for (const side of ['a', 'b']) {
+        await setDoc(doc(db, `parents/parent-${side}/children/sibling-${side}`), {
+          linkedAuthUid: `sibling-${side}-auth`, linkedDevice: true,
+        });
+      }
+      await setDoc(request(db), pending);
+      await setDoc(request(db, 'a-c'), {...pending, status: 'approved',
+        recipientParentId: 'parent-c', recipientChildId: 'child-c'});
+      await setDoc(request(db, 'c-b'), {...pending, status: 'blocked',
+        requesterParentId: 'parent-c', requesterChildId: 'child-c'});
+    });
+  });
+
+  async function expectIds(q, ids) {
+    const snapshot = await assertSucceeds(getDocs(q));
+    assert.deepEqual(snapshot.docs.map((row) => row.id).sort(), ids);
+  }
+
+  test('linked sender can get and query only its outgoing requests in this inbox', async () => {
+    const db = firestoreFor('child-a-auth');
+    await assertSucceeds(getDoc(request(db)));
+    await expectIds(outgoing(db), ['a-b', 'a-c']);
+    await assertFails(getDoc(request(db, 'c-b')));
+    await assertFails(getDocs(incoming(db)));
+  });
+
+  test('linked recipient can get and query its incoming requests', async () => {
+    const db = firestoreFor('child-b-auth');
+    await assertSucceeds(getDoc(request(db)));
+    await expectIds(incoming(db), ['a-b', 'c-b']);
+    await assertFails(getDoc(request(db, 'a-c')));
+    await assertFails(getDocs(outgoing(db)));
+  });
+
+  test('receiving parent can get and query pending approvals only', async () => {
+    const db = firestoreFor('parent-b');
+    await assertSucceeds(getDoc(request(db)));
+    await expectIds(approvals(db), ['a-b']);
+    await assertFails(getDoc(request(db, 'c-b')));
+    await assertFails(getDocs(incoming(db)));
+    await assertFails(getDocs(query(incoming(db), where('status', '==', 'blocked'))));
+    await assertFails(getDoc(request(firestoreFor('parent-c'), 'a-c')));
+  });
+
+  for (const [role, uid] of [
+    ['sending parent', 'parent-a'], ['unrelated parent', 'parent-c'],
+    ['other linked child', 'child-c-auth'], ['unlinked session', 'unknown-auth'],
+    ['sender sibling', 'sibling-a-auth'], ['recipient sibling', 'sibling-b-auth'],
+    ['signed-out visitor', null],
+  ]) {
+    test(`${role} cannot read the pair by ID or through any of its queries`, async () => {
+      const db = uid ? firestoreFor(uid) : testEnvironment.unauthenticatedContext().firestore();
+      await assertFails(getDoc(request(db)));
+      for (const inbox of [incoming, outgoing, approvals]) {
+        await assertFails(getDocs(inbox(db)));
+      }
+    });
+  }
+
+  for (const [side, inbox] of [['a', outgoing], ['b', incoming]]) {
+    test(`child ${side} access follows unlink and relink for gets and queries`, async () => {
+      const old = firestoreFor(`child-${side}-auth`);
+      await assertSucceeds(getDoc(request(old)));
+      await assertSucceeds(getDocs(inbox(old)));
+      await testEnvironment.withSecurityRulesDisabled(async (context) => {
+        await updateDoc(doc(context.firestore(), `parents/parent-${side}/children/child-${side}`),
+          {linkedAuthUid: null, linkedDevice: false});
+      });
+      await assertFails(getDoc(request(old)));
+      await assertFails(getDocs(inbox(old)));
+      await simulateCallableClaim(`parent-${side}`, `child-${side}`, 'replacement-auth');
+      await assertFails(getDoc(request(old)));
+      await assertFails(getDocs(inbox(old)));
+      const current = firestoreFor('replacement-auth');
+      await assertSucceeds(getDoc(request(current)));
+      await assertSucceeds(getDocs(inbox(current)));
+    });
+  }
+
+  test('unscoped and incomplete collection queries are denied', async () => {
+    for (const uid of ['child-a-auth', 'child-b-auth', 'parent-b']) {
+      const requests = collection(firestoreFor(uid), 'friend_requests');
+      await assertFails(getDocs(requests));
+      await assertFails(getDocs(query(requests, where('status', '==', 'pending'))));
+      await assertFails(getDocs(query(requests, where('recipientChildId', '==', 'child-b'))));
+      await assertFails(getDocs(query(requests, where('requesterParentId', '==', 'parent-a'))));
+      await assertFails(getDocs(query(requests, where('recipientParentId', '==', 'parent-b'),
+        where('status', '==', 'pending'))));
+    }
+  });
+
+  test('a missing receiving profile grants no parent approval access', async () => {
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await deleteDoc(doc(context.firestore(), 'parents/parent-b/children/child-b'));
+    });
+    const db = firestoreFor('parent-b');
+    await assertFails(getDoc(request(db)));
+    await assertFails(getDocs(approvals(db)));
+  });
+
+  test('request creation, decisions and deletion remain callable-only', async () => {
+    for (const uid of ['child-a-auth', 'child-b-auth', 'parent-b']) {
+      const db = firestoreFor(uid);
+      await assertFails(setDoc(request(db, 'new-request'), pending));
+      await assertFails(updateDoc(request(db), {status: 'approved'}));
+      await assertFails(updateDoc(request(db), {status: 'blocked'}));
+      await assertFails(deleteDoc(request(db)));
+    }
   });
 });

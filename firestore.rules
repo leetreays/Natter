@@ -491,7 +491,19 @@ service cloud.firestore {
 
     match /friend_requests/{requestId} {
       allow create: if false;
-      allow read: if signedIn();
+      // The callable owns both endpoint pairs. Resolve current child linkage
+      // on every read. The receiving parent's inbox is pending requests only.
+      allow get, list: if isLinkedChild(
+          resource.data.requesterParentId, resource.data.requesterChildId
+        ) || isLinkedChild(
+          resource.data.recipientParentId, resource.data.recipientChildId
+        ) || (
+          isParent(resource.data.recipientParentId)
+          && resource.data.status == 'pending'
+          && exists(childDoc(
+            resource.data.recipientParentId, resource.data.recipientChildId
+          ))
+        );
       allow update: if false;
       allow delete: if false;
     }
