@@ -68,9 +68,16 @@ class RecoveryAlreadySent implements Exception {
 /// decrypted content for recovery. The caller must supply the current session
 /// again after each asynchronous boundary.
 class RecoveryScan {
-  const RecoveryScan(this.records, {this.needsCheck = false});
+  const RecoveryScan(this.records, {
+    this.needsCheck = false,
+    this.hasUnconfirmedRecords = false,
+  });
   final List<RecoveryRecord> records;
+  /// Internal scheduling signal: inability to query is not a child notice.
   final bool needsCheck;
+  /// True only after this conversation's actual saved record was inspected
+  /// and could not be reconciled. Never inferred from network/storage errors.
+  final bool hasUnconfirmedRecords;
 }
 
 /// A limited series of recovery checks; a fresh server-backed connection or
@@ -202,7 +209,7 @@ class MessageRecoveryService {
     if (!await prepare(identity, getCurrent)) return const RecoveryScan([], needsCheck: true);
     try {
       if (!await _verifyProfile(identity) || !current(identity, getCurrent)) {
-        return const RecoveryScan([]);
+        return RecoveryScan([], needsCheck: current(identity, getCurrent));
       }
       final conversation = await _conversation(conversationId)
           .get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 6));
@@ -235,7 +242,8 @@ class MessageRecoveryService {
         }
       }
       if (!current(identity, getCurrent)) return const RecoveryScan([]);
-      return RecoveryScan(recoverable, needsCheck: unresolved);
+      return RecoveryScan(recoverable, needsCheck: unresolved,
+          hasUnconfirmedRecords: unresolved);
     } catch (_) { return const RecoveryScan([], needsCheck: true); }
   }
 

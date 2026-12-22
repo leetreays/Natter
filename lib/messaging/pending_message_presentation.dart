@@ -76,11 +76,11 @@ class _NatterPendingMessageStatusState extends State<NatterPendingMessageStatus>
     padding: const EdgeInsets.only(top: 2, bottom: 4, right: 8),
     child: Semantics(
       liveRegion: true,
-      child: const Align(
+      child: Align(
         alignment: Alignment.centerRight,
         child: Text(
-          'Waiting to send',
-          style: TextStyle(
+          widget.label,
+          style: const TextStyle(
             color: Color(0xFFC1CFE2),
             fontSize: 12,
             fontWeight: FontWeight.w600,

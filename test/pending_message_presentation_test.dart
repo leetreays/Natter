@@ -60,6 +60,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('non-durable waiting warning uses its actual label', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(
+      body: NatterPendingMessageStatus(label: 'Keep Natter open until this sends.'),
+    )));
+    await tester.pump(natterMessageStatusDelay);
+    expect(find.text('Keep Natter open until this sends.'), findsOneWidget);
+    expect(find.text('Waiting to send'), findsNothing);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(
+      body: NatterPendingMessageStatus(label: 'Waiting to send — keep Natter open.'),
+    )));
+    expect(find.text('Waiting to send — keep Natter open.'), findsOneWidget);
+  });
+
   testWidgets('clearing and recovering submitted text preserves field focus',
       (tester) async {
     final controller = TextEditingController(text: 'Hello');

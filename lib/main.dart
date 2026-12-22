@@ -19,6 +19,7 @@ import 'friendship/friendship_stage_icon.dart';
 import 'friendship/friendship_journey_content.dart';
 import 'messaging/pending_message_presentation.dart';
 import 'messaging/message_recovery.dart';
+import 'messaging/chat_message_snapshot.dart';
 import 'auth/child_device_sign_out.dart';
 import 'auth/child_code_claim_attempt.dart';
 import 'navigation/natter_history_router.dart';
@@ -5433,23 +5434,20 @@ class AppState extends ChangeNotifier {
     return conversationsRef().doc(conversationId).collection('messages');
   }
 
-  Stream<List<Map<String, dynamic>>> conversationMessagesStream(
+  Stream<ChatMessageSnapshot> conversationMessagesStream(
     String conversationId,
-  ) async* {
-    yield* conversationMessagesRef(conversationId)
-        .orderBy('createdAtMs', descending: true)
-        .snapshots(includeMetadataChanges: true)
-        .map(
-          (snapshot) => snapshot.docs.map((doc) {
-            final data = doc.data();
-            return {
-              ...data,
-              'id': doc.id,
-              'localPendingWrite': doc.metadata.hasPendingWrites,
-            };
-          }).toList(),
-        );
-  }
+  ) => conversationMessagesRef(conversationId)
+      .orderBy('createdAtMs', descending: true)
+      .snapshots(includeMetadataChanges: true)
+      .map((snapshot) => ChatMessageSnapshot(
+        messages: snapshot.docs.map((doc) => <String, dynamic>{
+          ...doc.data(),
+          'id': doc.id,
+          'localPendingWrite': doc.metadata.hasPendingWrites,
+        }).toList(),
+        isFromCache: snapshot.metadata.isFromCache,
+        hasPendingWrites: snapshot.metadata.hasPendingWrites,
+      ));
 
   Future<void> recordChildSignal({
     required String parentId,
@@ -22631,6 +22629,9 @@ class _ChatScreenState extends State<ChatScreen> {
   SubmittedMessageDraft? _recoverableDraft;
   List<RecoveryRecord> _recoveryRecords = [];
   bool _recoveryNeedsCheck = false;
+  bool _recoveryHasUnconfirmedRecord = false;
+  bool _messageServerReady = false;
+  bool _submittedPendingBubble = false;
   bool _recoveryScanning = false;
   bool _recoveryServerReady = false;
   bool _recoveryRescanAfterSend = false;
@@ -23118,7 +23119,7 @@ class _ChatScreenState extends State<ChatScreen> {
   // Reuse subscriptions when AppState notifications rebuild the chat screen.
   AppState? _chatStreamOwner;
   late Stream<DocumentSnapshot<Map<String, dynamic>>> _conversationStream;
-  late Stream<List<Map<String, dynamic>>> _chatMessagesStream;
+  late Stream<ChatMessageSnapshot> _chatMessagesStream;
   Stream<DocumentSnapshot<Map<String, dynamic>>>? _typingPresenceStream;
   String? _typingPresenceChildId;
 
@@ -23142,9 +23143,24 @@ class _ChatScreenState extends State<ChatScreen> {
         _recoveryServerReady = false;
       });
     }
+    _messageServerReady = false;
     _chatMessagesStream = owner.conversationMessagesStream(
       widget.conversationId,
-    );
+    ).map((batch) {
+      if (!mounted || !identical(_chatStreamOwner, owner)) return batch;
+      // Query metadata survives cached-empty results and reconnects even
+      // when the conversation document itself has not changed.
+      final recovered = batch.serverConfirmed && !_messageServerReady;
+      _messageServerReady = batch.serverConfirmed;
+      if (recovered) _scheduleRecoveryRecheck(restart: true);
+      final pending = batch.containsPendingOutgoing(
+        _submittedDraft?.messageId, owner.activeChildId,
+      );
+      if (_submittedPendingBubble != pending) {
+        setState(() => _submittedPendingBubble = pending);
+      }
+      return batch;
+    });
     _typingPresenceStream = null;
     _typingPresenceChildId = null;
   }
@@ -23214,6 +23230,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _recoveryRecords = scan.records.where((r) => r.messageId != _retryMessageId &&
             r.messageId != _recoverableDraft?.messageId).toList();
         _recoveryNeedsCheck = scan.needsCheck;
+        _recoveryHasUnconfirmedRecord = scan.hasUnconfirmedRecords;
       });
     } finally {
       _recoveryScanning = false;
@@ -23322,6 +23339,7 @@ class _ChatScreenState extends State<ChatScreen> {
               messageId: messageId, text: text, revision: draftRevision,
             );
             _submittedDraft = submitted;
+            _submittedPendingBubble = false;
             _submittedDurable = durable;
             // Keep the actual editable field mounted and focused. Move only
             // the submitted text into the in-memory recovery draft.
@@ -25284,7 +25302,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
 
                     Expanded(
-                      child: StreamBuilder<List<Map<String, dynamic>>>(
+                      child: StreamBuilder<ChatMessageSnapshot>(
                         stream: _chatMessagesStream,
                         builder: (context, snapshot) {
                           if (snapshot.hasError) {
@@ -25292,7 +25310,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               child: Padding(
                                 padding: const EdgeInsets.all(24),
                                 child: Text(
-                                  'Chat error: ${snapshot.error}',
+                                  'Your messages aren’t available right now. Try again when connected.',
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(color: Colors.white),
                                 ),
@@ -25307,7 +25325,21 @@ class _ChatScreenState extends State<ChatScreen> {
                             );
                           }
 
-                          final firestoreMessages = snapshot.data ?? [];
+                          final batch = snapshot.data;
+                          final firestoreMessages = batch?.messages ?? [];
+
+                          if (firestoreMessages.isEmpty && batch?.isConfirmedEmpty != true) {
+                            return const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text(
+                                  'Your messages will appear when you reconnect.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: Colors.white70, fontSize: 14),
+                                ),
+                              ),
+                            );
+                          }
 
                           if (firestoreMessages.isEmpty) {
                             return Center(
@@ -25912,7 +25944,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ],
                                   ),
                                 ),
-                              if (_scanScope == state.recoveryIdentity?.scope && _recoveryRecords.isNotEmpty && _retryMessageId == null && _recoverableDraft == null)
+                              if (_scanScope == state.recoveryIdentity?.scope && !_sendInProgress && _recoveryRecords.isNotEmpty && _retryMessageId == null && _recoverableDraft == null)
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 6),
                                   child: Column(children: [
@@ -25934,13 +25966,16 @@ class _ChatScreenState extends State<ChatScreen> {
                                     ]),
                                   ]),
                                 ),
-                              if (_scanScope == state.recoveryIdentity?.scope && _recoveryNeedsCheck && _retryMessageId == null)
+                              if (_scanScope == state.recoveryIdentity?.scope && _recoveryNeedsCheck &&
+                                  _recoveryHasUnconfirmedRecord && !_sendInProgress &&
+                                  _recoveryRecords.isEmpty && _retryMessageId == null &&
+                                  _recoverableDraft == null)
                                 TextButton(
                                   onPressed: _sendInProgress ? null : () {
                                     _recoveryRecheckBudget.reset();
                                     unawaited(_scanRecovery());
                                   },
-                                  child: const Text('Check earlier messages again',
+                                  child: const Text('Check saved message again',
                                     style: TextStyle(color: Colors.white70, fontSize: 12)),
                                 ),
                               if (_retryMessageId != null && _retryScope == state.recoveryIdentity?.scope && !_sendInProgress)
@@ -25955,7 +25990,13 @@ class _ChatScreenState extends State<ChatScreen> {
                                     child: const Text('Discard', style: TextStyle(color: Colors.white70)),
                                   ),
                                 ]),
-                              if (kIsWeb && _submittedDraft != null && !_submittedDurable)
+                              if (_submittedDraft != null && !_submittedPendingBubble)
+                                NatterPendingMessageStatus(
+                                  label: kIsWeb && !_submittedDurable
+                                      ? 'Waiting to send — keep Natter open.'
+                                      : 'Waiting to send',
+                                )
+                              else if (kIsWeb && _submittedDraft != null && !_submittedDurable)
                                 const NatterPendingMessageStatus(label: 'Keep Natter open until this sends.'),
                               if (_checkingSend)
                                 Padding(
