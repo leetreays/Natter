@@ -15,7 +15,7 @@ import {
 } from 'firebase/functions';
 import {collection, doc, getDoc, getDocs, setDoc} from 'firebase/firestore';
 
-const projectId = 'natter-drp';
+import {projectId, firestore} from './discovery-emulators.js';
 const requestId = 'child-a_child-b';
 
 let testEnvironment;
@@ -122,7 +122,7 @@ async function assertNoApprovalSideEffects() {
 }
 
 before(async () => {
-  testEnvironment = await initializeTestEnvironment({projectId});
+  testEnvironment = await initializeTestEnvironment({projectId, firestore});
   actors.requester = await createActor('requester-parent');
   actors.recipient = await createActor('recipient-parent');
   actors.unrelated = await createActor('unrelated-parent');

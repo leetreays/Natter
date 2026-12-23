@@ -212,178 +212,8 @@ exports.claimChildAccessCode = onCall(async (request) => {
   });
 });
 
-async function getVerifiedLinkedChild(parentId, childId, authUid) {
-  if (!parentId || !childId) {
-    throw new HttpsError(
-        'invalid-argument',
-        'requesterParentId and requesterChildId are required.',
-    );
-  }
-
-  const childRef = db
-      .collection('parents')
-      .doc(parentId)
-      .collection('children')
-      .doc(childId);
-
-  const childSnap = await childRef.get();
-
-  if (!childSnap.exists) {
-    throw new HttpsError(
-        'not-found',
-        'Requester child profile not found.',
-    );
-  }
-
-  const data = childSnap.data() || {};
-
-  if (data.linkedAuthUid !== authUid) {
-    throw new HttpsError(
-        'permission-denied',
-        'Signed-in user is not linked to this child.',
-    );
-  }
-
-  return {
-    parentId,
-    childId,
-    name: data.name || '',
-    friendCode: data.friendCode || '',
-    ref: childRef,
-    data,
-  };
-}
-
-async function getChildByFriendCode(friendCode) {
-  const codeRef = db.collection('child_friend_codes').doc(friendCode);
-  const codeSnap = await codeRef.get();
-
-  if (!codeSnap.exists) {
-    throw new HttpsError('not-found', 'Friend code not found.');
-  }
-
-  const codeData = codeSnap.data() || {};
-  const parentId = codeData.parentId;
-  const childId = codeData.childId;
-
-  if (!parentId || !childId) {
-    throw new HttpsError(
-        'failed-precondition',
-        'Friend code record is missing parentId or childId.',
-    );
-  }
-
-  const childSnap = await db
-      .collection('parents')
-      .doc(parentId)
-      .collection('children')
-      .doc(childId)
-      .get();
-
-  if (!childSnap.exists) {
-    throw new HttpsError('not-found', 'Target child profile not found.');
-  }
-
-  const childData = childSnap.data() || {};
-
-  return {
-    parentId,
-    childId,
-    name: childData.name || '',
-    friendCode: childData.friendCode || friendCode,
-    ref: childSnap.ref,
-    data: childData,
-  };
-}
-
-exports.createFriendRequest = onCall(async (request) => {
-  try {
-    console.log('STEP 1: callable entered');
-
-    if (!request.auth) {
-      throw new HttpsError('unauthenticated', 'You must be signed in.');
-    }
-
-    console.log('STEP 2: auth present', request.auth.uid);
-
-    const targetFriendCode = String(
-        (request.data && request.data.targetFriendCode) || '',
-    ).trim();
-
-    const requesterParentId = String(
-        (request.data && request.data.requesterParentId) || '',
-    ).trim();
-
-    const requesterChildId = String(
-        (request.data && request.data.requesterChildId) || '',
-    ).trim();
-
-    console.log('STEP 3: targetFriendCode', targetFriendCode);
-
-    if (!targetFriendCode) {
-      throw new HttpsError(
-          'invalid-argument',
-          'targetFriendCode is required.',
-      );
-    }
-
-    console.log('STEP 4: before requester lookup');
-    const requester = await getVerifiedLinkedChild(
-        requesterParentId,
-        requesterChildId,
-        request.auth.uid,
-    );
-    console.log('STEP 5: requester resolved', requester.childId);
-
-    console.log('STEP 6: before recipient lookup');
-    const recipient = await getChildByFriendCode(targetFriendCode);
-    console.log('STEP 7: recipient resolved', recipient.childId);
-
-    if (requester.childId === recipient.childId) {
-      throw new HttpsError(
-          'invalid-argument',
-          'A child cannot add themselves as a friend.',
-      );
-    }
-
-    console.log('STEP 8: before request write');
-    const pair = [requester.childId, recipient.childId].sort();
-    const requestId = `${pair[0]}_${pair[1]}`;
-    const requestRef = db.collection('friend_requests').doc(requestId);
-
-    await requestRef.set({
-      status: 'pending',
-
-      requesterParentId: requester.parentId,
-      requesterChildId: requester.childId,
-      requesterChildName: requester.name,
-      requesterFriendCode: requester.friendCode,
-
-      recipientParentId: recipient.parentId,
-      recipientChildId: recipient.childId,
-      recipientChildName: recipient.name,
-      recipientFriendCode: recipient.friendCode,
-
-      participantChildIds: [requester.childId, recipient.childId],
-      participantParentIds: [requester.parentId, recipient.parentId],
-
-      createdAt: FieldValue.serverTimestamp(),
-      respondedAt: null,
-      respondedByParentId: null,
-    }, {merge: false});
-
-    console.log('STEP 9: request write complete');
-
-    return {
-      ok: true,
-      requestId: requestRef.id,
-      recipientChildName: recipient.name,
-    };
-  } catch (error) {
-    console.error('createFriendRequest failed', error);
-    throw error;
-  }
-});
+const {createFriendRequest} = require('./friend-discovery');
+exports.createFriendRequest = onCall((request) => createFriendRequest(db, request));
 
 exports.approveFriendRequest = onCall(async (request) => {
   if (!request.auth) {
@@ -452,11 +282,11 @@ exports.approveFriendRequest = onCall(async (request) => {
       requesterChildId,
       requesterParentId,
       requesterChildName,
-      requesterFriendCode,
+      requesterFriendCode = '',
       recipientChildId,
       recipientParentId,
       recipientChildName,
-      recipientFriendCode,
+      recipientFriendCode = '',
     } = data;
 
     const pair = [requesterChildId, recipientChildId].sort();

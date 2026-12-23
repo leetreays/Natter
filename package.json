@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test:firestore-rules": "bash tools/test_firestore_rules.sh",
-    "test:approve-friend-request": "firebase emulators:exec --only auth,firestore,functions \"node --test test/approve-friend-request.callable.test.js\"",
+    "test:approve-friend-request": "bash tools/test_friend_discovery.sh",
+    "test:friend-discovery": "bash tools/test_friend_discovery.sh",
     "test:message-projection": "firebase emulators:exec --only firestore \"npm --prefix functions run test:projection\"",
     "test:projection-backfill": "firebase emulators:exec --only firestore \"npm --prefix functions run test:projection-backfill-unit && npm --prefix functions run test:projection-backfill-emulator\""
   },

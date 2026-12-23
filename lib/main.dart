@@ -15,6 +15,7 @@ import 'utils/participant_parent_mapping.dart';
 import 'widgets/natter_code_input.dart';
 import 'journey/journey_guidance_session.dart';
 import 'friendship_moment_notice.dart';
+import 'friendship/friend_discovery.dart';
 import 'friendship/friendship_stage_icon.dart';
 import 'friendship/friendship_journey_content.dart';
 import 'messaging/pending_message_presentation.dart';
@@ -4862,27 +4863,9 @@ class AppState extends ChangeNotifier {
       ? _childSession!.childAvatar
       : 'owl';
 
-  String generateChildFriendCode(String childName) {
-    final cleaned = childName.trim().toUpperCase().replaceAll(
-      RegExp(r'[^A-Z]'),
-      '',
-    );
-
-    final prefix = cleaned.isEmpty
-        ? 'NAT'
-        : cleaned.length >= 3
-        ? cleaned.substring(0, 3)
-        : cleaned.padRight(3, 'X');
-
-    final random = Random();
-    final number = 1000 + random.nextInt(9000);
-
-    return '$prefix-$number';
-  }
-
   String generateChildAccessCode() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final random = Random();
+    final random = Random.secure();
 
     return List.generate(6, (_) => chars[random.nextInt(chars.length)]).join();
   }
@@ -5004,26 +4987,6 @@ class AppState extends ChangeNotifier {
   // Do not clear an attempt merely because the callable returned: subsequent
   // profile hydration or navigation can fail after the link was committed.
   void finishChildCodeClaim() => _childCodeClaim.clear();
-
-  Future<Map<String, String>?> findChildByFriendCode(String rawCode) async {
-    final code = rawCode.trim().toUpperCase();
-    if (code.isEmpty) return null;
-
-    final doc = await FirebaseFirestore.instance
-        .collection('child_friend_codes')
-        .doc(code)
-        .get();
-
-    if (!doc.exists) return null;
-
-    final data = doc.data()!;
-    return {
-      'parentId': (data['parentId'] ?? '').toString(),
-      'childId': (data['childId'] ?? '').toString(),
-      'name': (data['childName'] ?? '').toString(),
-      'friendCode': (data['friendCode'] ?? '').toString(),
-    };
-  }
 
   Stream<List<ParentChildProfile>> parentChildrenStream() async* {
     final user = FirebaseAuth.instance.currentUser;
@@ -6968,7 +6931,7 @@ class AppState extends ChangeNotifier {
   FirebaseFunctions get functions =>
       FirebaseFunctions.instanceFor(region: 'europe-west2');
 
-  Future<void> createFriendRequestViaFunction({
+  Future<String> createFriendRequestViaFunction({
     required String targetFriendCode,
   }) async {
     if (!hasActiveChildSession) {
@@ -6977,11 +6940,25 @@ class AppState extends ChangeNotifier {
 
     final callable = functions.httpsCallable('createFriendRequest');
 
-    await callable.call({
+    final result = await callable.call<Map<String, dynamic>>({
       'targetFriendCode': targetFriendCode,
       'requesterParentId': activeParentId,
       'requesterChildId': activeChildId,
     });
+    return confirmedFriendName(result.data);
+  }
+
+  Future<void> recordFriendRequestSent() async {
+    if (hasSeenAddFriendSuccess) return;
+    hasSeenAddFriendSuccess = true;
+    onboardingStep = 4;
+    try {
+      await saveChildOnboardingState();
+    } catch (_) {
+      // The server already accepted the request. Keep progress in memory
+      // and let the caller recheck the session before confirming the send.
+    }
+    notifyListeners();
   }
 
   Future<void> approveFriendRequestViaFunction({
@@ -8450,15 +8427,22 @@ class AppState extends ChangeNotifier {
       throw Exception('Please enter a child name.');
     }
 
-    final accessCode = generateChildAccessCode();
-
-    final friendCode = generateChildFriendCode(trimmedName);
-
-    final childRef = await FirebaseFirestore.instance
-        .collection('parents')
-        .doc(user.uid)
-        .collection('children')
-        .add({
+    final db = FirebaseFirestore.instance;
+    final childRef = db.collection('parents').doc(user.uid).collection('children').doc();
+    final codes = await provisionChildCodes(
+      generateAccess: generateChildAccessCode,
+      tryCreate: (accessCode, friendCode) async {
+        if (FirebaseAuth.instance.currentUser?.uid != user.uid || user.isAnonymous) {
+          throw StateError('Parent session changed.');
+        }
+        final index = {
+          'parentId': user.uid,
+          'childId': childRef.id,
+          'friendCode': friendCode,
+          'createdAt': FieldValue.serverTimestamp(),
+        };
+        final batch = db.batch();
+        batch.set(childRef, {
           'name': trimmedName,
           'avatar': avatar,
           'createdAt': FieldValue.serverTimestamp(),
@@ -8469,36 +8453,30 @@ class AppState extends ChangeNotifier {
           'linkedDevice': false,
           'linkedAuthUid': null,
         });
-
-    await FirebaseFirestore.instance
-        .collection('child_access_codes')
-        .doc(accessCode)
-        .set({
-          'parentId': user.uid,
-          'childId': childRef.id,
+        batch.set(db.collection('child_access_codes').doc(accessCode), {
+          ...index,
           'childName': trimmedName,
           'avatar': avatar,
-          'friendCode': friendCode,
-          'createdAt': FieldValue.serverTimestamp(),
         });
-
-    await FirebaseFirestore.instance
-        .collection('child_friend_codes')
-        .doc(friendCode)
-        .set({
-          'parentId': user.uid,
-          'childId': childRef.id,
-          'childName': trimmedName,
-          'friendCode': friendCode,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+        batch.set(db.collection('child_friend_codes').doc(friendCode), index);
+        try {
+          await batch.commit();
+          return true;
+        } on FirebaseException catch (error) {
+          if (error.code == 'permission-denied' || error.code == 'already-exists') {
+            return false;
+          }
+          rethrow;
+        }
+      },
+    );
 
     final createdChild = ParentChildProfile(
       childId: childRef.id,
       name: trimmedName,
       avatar: avatar,
-      accessCode: accessCode,
-      friendCode: friendCode,
+      accessCode: codes.access,
+      friendCode: codes.friend,
       linkedDevice: false,
     );
 
@@ -20145,7 +20123,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final state = AppStateScope.of(context);
     final parentId = state.activeParentId;
     final childId = state.activeChildId;
-    final authUid = FirebaseAuth.instance.currentUser?.uid;
+    final authUid = state.currentAuthUser()?.uid;
 
     // Flutter's StreamBuilder needs stable stream identities across rebuilds.
     // Only recreate listeners when the AppState or active child changes.
@@ -20675,6 +20653,44 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
     final submitting = ValueNotifier<bool>(false);
 
+    final page = context;
+    final session = state.childSession;
+    final authUid = state.currentAuthUser()?.uid;
+    bool currentSession() => page.mounted && session != null && authUid != null &&
+        identical(session, state.childSession) &&
+        authUid == state.currentAuthUser()?.uid;
+
+    void showFailure(String code, [Object? reason]) {
+      final (title, message, accent, icon, label) = switch (code) {
+        'invalid-argument' || 'not-found' => (
+          'Code not recognised', 'Check the code and try again.',
+          NatterChildTheme.connect, Icons.search_off_rounded, 'CONNECT',
+        ),
+        'failed-precondition' when reason == 'self' => (
+          'That code is yours', 'Ask your friend for their Natter code instead.',
+          NatterBrand.pink, Icons.person_outline_rounded, 'NOT THIS ONE',
+        ),
+        'already-exists' when reason == 'pending' => (
+          'Already waiting', 'A grown-up still needs to approve this friendship.',
+          NatterChildTheme.connect, Icons.hourglass_top_rounded, 'PENDING',
+        ),
+        'already-exists' when reason == 'connected' => (
+          'Already connected', 'You can find them in your chats.',
+          NatterBrand.green, Icons.check_circle_outline_rounded, 'CONNECTED',
+        ),
+        'resource-exhausted' => (
+          'Let’s take a break', 'Please try again later.',
+          NatterChildTheme.connect, Icons.hourglass_top_rounded, 'TRY LATER',
+        ),
+        _ => (
+          'Request not sent', 'Something got in the way. Try again in a moment.',
+          NatterBrand.pink, Icons.error_outline_rounded, 'TRY AGAIN',
+        ),
+      };
+      _showAddFriendNotice(page, title: title, message: message,
+          accent: accent, icon: icon, label: label);
+    }
+
     void syncFriendCode() {
       final letters = lettersController.text.toUpperCase().replaceAll(
         RegExp(r'[^A-Z]'),
@@ -21064,145 +21080,41 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             onPressed: isSubmitting
                                 ? null
                                 : () async {
-                                    final code = controller.text
-                                        .trim()
-                                        .toUpperCase();
-                                    final friendResult = await state
-                                        .findChildByFriendCode(code);
-                                    final friendName = friendResult?['name'];
-
-                                    if (friendResult == null ||
-                                        friendName == null ||
-                                        friendName.isEmpty) {
+                                    if (submitting.value || !currentSession()) return;
+                                    final code = normaliseFriendCode(controller.text);
+                                    if (code == null) {
                                       Navigator.pop(ctx);
-                                      _showAddFriendNotice(
-                                        context,
-                                        title: 'Code not recognised',
-                                        message:
-                                            'Check the code and try again.',
-                                        accent: NatterChildTheme.connect,
-                                        icon: Icons.search_off_rounded,
-                                      );
+                                      showFailure('invalid-argument');
                                       return;
                                     }
-
-                                    if (friendResult['childId'] ==
-                                        state.activeChildId) {
-                                      Navigator.pop(ctx);
-                                      _showAddFriendNotice(
-                                        context,
-                                        title: 'That code is yours',
-                                        message:
-                                            'Ask your friend for their Natter code instead.',
-                                        accent: NatterBrand.pink,
-                                        icon: Icons.person_outline_rounded,
-                                        label: 'NOT THIS ONE',
-                                      );
-                                      return;
-                                    }
-
-                                    if (friendName == null) {
-                                      Navigator.pop(ctx);
-                                      _showAddFriendNotice(
-                                        context,
-                                        title: 'Code not recognised',
-                                        message:
-                                            'Check the code and try again.',
-                                        accent: NatterChildTheme.connect,
-                                        icon: Icons.search_off_rounded,
-                                      );
-                                      return;
-                                    }
-
-                                    if (state.isApproved(friendName)) {
-                                      Navigator.pop(ctx);
-                                      _showAddFriendNotice(
-                                        context,
-                                        title:
-                                            '$friendName is already connected',
-                                        message:
-                                            'You can find them in your chats.',
-                                        accent: NatterBrand.green,
-                                        icon:
-                                            Icons.check_circle_outline_rounded,
-                                        label: 'CONNECTED',
-                                      );
-                                      return;
-                                    }
-
-                                    if (state.isPending(friendName)) {
-                                      Navigator.pop(ctx);
-                                      _showAddFriendNotice(
-                                        context,
-                                        title: '$friendName is already waiting',
-                                        message:
-                                            'A grown-up still needs to approve this friendship.',
-                                        accent: NatterChildTheme.connect,
-                                        icon: Icons.hourglass_top_rounded,
-                                        label: 'PENDING',
-                                      );
-                                      return;
-                                    }
-
                                     submitting.value = true;
-
+                                    final String name;
                                     try {
-                                      await state
-                                          .createFriendRequestViaFunction(
-                                            targetFriendCode:
-                                                friendResult['friendCode']!,
-                                          );
-
-                                      Navigator.pop(ctx);
-
-                                      if (!state.hasSeenAddFriendSuccess) {
-                                        state.hasSeenAddFriendSuccess = true;
-                                        state.onboardingStep = 4;
-                                        await state.saveChildOnboardingState();
-                                        state.notifyListeners();
+                                      name = await state.createFriendRequestViaFunction(
+                                        targetFriendCode: code,
+                                      );
+                                    } catch (error) {
+                                      if (!ctx.mounted || !currentSession() ||
+                                          ModalRoute.of(ctx)?.isCurrent != true) {
+                                        return;
                                       }
-
-                                      if (!context.mounted) return;
-
-                                      _showFriendRequestSentNotice(
-                                        context,
-                                        friendName: friendName,
-                                      );
-                                    } on FirebaseFunctionsException catch (e) {
-                                      if (!context.mounted) return;
-
-                                      debugPrint(
-                                        'CREATE FRIEND REQUEST ERROR '
-                                        'code=${e.code} message=${e.message} details=${e.details}',
-                                      );
-
-                                      _showAddFriendNotice(
-                                        context,
-                                        title: 'Request not sent',
-                                        message:
-                                            'Something got in the way. Try again in a moment.',
-                                        accent: NatterBrand.pink,
-                                        icon: Icons.error_outline_rounded,
-                                        label: 'TRY AGAIN',
-                                      );
-                                    } catch (e) {
-                                      if (!context.mounted) return;
-
-                                      debugPrint(
-                                        'CREATE FRIEND REQUEST UNKNOWN ERROR: $e',
-                                      );
-
-                                      _showAddFriendNotice(
-                                        context,
-                                        title: 'Request not sent',
-                                        message:
-                                            'Something got in the way. Try again in a moment.',
-                                        accent: NatterBrand.pink,
-                                        icon: Icons.error_outline_rounded,
-                                        label: 'TRY AGAIN',
-                                      );
+                                      Navigator.pop(ctx);
+                                      if (error is FirebaseFunctionsException) {
+                                        showFailure(error.code, error.details);
+                                      } else {
+                                        showFailure('unknown');
+                                      }
+                                      return;
                                     } finally {
                                       submitting.value = false;
+                                    }
+                                    if (!currentSession()) return;
+                                    if (ctx.mounted && ModalRoute.of(ctx)?.isCurrent == true) {
+                                      Navigator.pop(ctx);
+                                    }
+                                    await state.recordFriendRequestSent();
+                                    if (page.mounted && currentSession()) {
+                                      _showFriendRequestSentNotice(page, friendName: name);
                                     }
                                   },
                             style: ElevatedButton.styleFrom(

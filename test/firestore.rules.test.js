@@ -20,6 +20,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 const projectId = 'demo-natter-rules';
@@ -2420,6 +2421,120 @@ describe('friend request privacy', () => {
       await assertFails(updateDoc(request(db), {status: 'approved'}));
       await assertFails(updateDoc(request(db), {status: 'blocked'}));
       await assertFails(deleteDoc(request(db)));
+    }
+  });
+});
+
+describe('atomic friend-code provisioning', () => {
+  const parentId = 'parent-a';
+  const childId = 'abcdefghijklmnopqrst';
+  const profile = (id = childId) => `parents/${parentId}/children/${id}`;
+  const code = 'XYZ-1512';
+  const access = 'A2CD3F';
+  const counter = 'parents/parent-a/children/child-a/friend_request_limits/current';
+  const owner = (uid = parentId, provider = 'password') =>
+    testEnvironment.authenticatedContext(uid, {firebase: {sign_in_provider: provider}}).firestore();
+  function provision(db, {id = childId, friendCode = code, accessCode = access,
+    child = {}, index = {}, login = {}, omit, parent = parentId} = {}) {
+    const batch = writeBatch(db);
+    const common = {parentId: parent, friendCode, createdAt: serverTimestamp()};
+    if (omit !== 'profile') batch.set(doc(db, `parents/${parent}/children/${id}`), {
+      ...common, role: 'child', name: 'Sam', avatar: 'owl', accessCode,
+      linkedDevice: false, linkedAuthUid: null, ...child,
+    });
+    if (omit !== 'access') batch.set(doc(db, 'child_access_codes', accessCode), {
+      ...common, childId: id, childName: 'Sam', avatar: 'owl', ...login,
+    });
+    if (omit !== 'friend') batch.set(doc(db, 'child_friend_codes', friendCode), {
+      ...common, childId: id, ...index,
+    });
+    return batch.commit();
+  }
+
+  test('owning parent can provision both indexes and a fresh profile together', async () => {
+    await assertSucceeds(provision(owner()));
+    await testEnvironment.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const row = (await getDoc(doc(db, 'child_friend_codes', code))).data();
+      assert.deepEqual(Object.keys(row).sort(), ['childId', 'createdAt', 'friendCode', 'parentId']);
+      assert.equal(row.childId, childId);
+      assert.equal((await getDoc(doc(db, profile()))).data().friendCode, code);
+      assert.equal((await getDoc(doc(db, 'child_access_codes', access))).data().childId, childId);
+    });
+  });
+
+  test('neither unrelated parents nor anonymous sessions can provision', async () => {
+    await assertFails(provision(owner('parent-b')));
+    await assertFails(provision(owner('child-a-auth', 'anonymous'), {parent: 'child-a-auth'}));
+    await assertFails(provision(testEnvironment.unauthenticatedContext().firestore()));
+  });
+
+  for (const [label, overrides] of Object.entries({
+    'missing child': {omit: 'profile'},
+    'missing login index': {omit: 'access'},
+    'missing friend index': {omit: 'friend'},
+    'wrong parent': {index: {parentId: 'parent-b'}},
+    'wrong child': {index: {childId: 'zyxwvutsrqponmlkjihg'}},
+    'different document code': {index: {friendCode: 'DEF-9999'}},
+    'name in directory': {index: {childName: 'Sam'}},
+    'forged timestamp': {index: {createdAt: new Date(0)}},
+    'malformed code': {friendCode: 'abc-1122'},
+    'malformed access code': {accessCode: '123'},
+    'inconsistent access code': {login: {friendCode: 'ZZZ-4321'}},
+    'inconsistent name': {login: {childName: 'Other'}},
+    'inconsistent avatar': {login: {avatar: 'other'}},
+    'profile parent mismatch': {child: {parentId: 'parent-b'}},
+    'pre-linked profile': {child: {linkedAuthUid: 'other', linkedDevice: true}},
+  })) {
+    test(`rejects ${label} atomically`, async () => {
+      await assertFails(provision(owner(), overrides));
+      assert.equal((await getDoc(doc(owner(), profile()))).exists(), false);
+    });
+  }
+
+  test('either index collision rolls back every write and a fresh retry succeeds', async () => {
+    const db = owner();
+    await provision(db);
+    const id = 'zzzzzzzzzzzzzzzzzzzz';
+    await assertFails(provision(db, {id, accessCode: 'BBBBBB'}));
+    await assertFails(provision(db, {id, friendCode: 'DEF-1234'}));
+    assert.equal((await getDoc(doc(db, profile(id)))).exists(), false);
+    await assertSucceeds(provision(db, {id, friendCode: 'DEF-1234', accessCode: 'BBBBBB'}));
+    await testEnvironment.withSecurityRulesDisabled(async (ctx) => {
+      const old = await getDoc(doc(ctx.firestore(), 'child_friend_codes', code));
+      assert.equal(old.data().childId, childId);
+    });
+  });
+
+  test('even a matching existing child cannot acquire another directory entry', async () => {
+    const db = owner();
+    await provision(db);
+    await updateDoc(doc(db, profile()), {friendCode: 'DEF-1234'});
+    await assertFails(setDoc(doc(db, 'child_friend_codes/DEF-1234'), {
+      parentId, childId, friendCode: 'DEF-1234', createdAt: serverTimestamp(),
+    }));
+  });
+
+  test('clients cannot read, browse or change directory entries or counters', async () => {
+    await provision(owner());
+    await simulateCallableClaim(parentId, childId, 'linked');
+    await testEnvironment.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), counter), {attempts: [1]});
+    });
+    for (const db of [owner(), owner('parent-b'), firestoreFor('linked'),
+      firestoreFor('child-a-auth'), firestoreFor('stranger'),
+      testEnvironment.unauthenticatedContext().firestore()]) {
+      const directory = collection(db, 'child_friend_codes');
+      await assertFails(getDocs(directory));
+      await assertFails(getDocs(query(directory, where('parentId', '==', parentId))));
+      for (const ref of [doc(directory, code), doc(db, counter)]) {
+        await assertFails(getDoc(ref));
+        await assertFails(updateDoc(ref, {childId: 'replacement'}));
+        await assertFails(setDoc(ref, {}));
+        await assertFails(deleteDoc(ref));
+      }
+      await assertFails(setDoc(doc(db, counter + '2'), {attempts: []}));
+      await assertFails(getDocs(collection(db, profile('child-a') + '/friend_request_limits')));
     }
   });
 });

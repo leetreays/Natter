@@ -353,18 +353,45 @@ service cloud.firestore {
       ).data;
     }
 
+    // New profiles and both unique indexes must be created in the same batch.
+    // A pre-existing index can never satisfy a fresh creation (even after deletion).
+    function newChildIndexes(parentId, childId, child) {
+      let access = /databases/$(database)/documents/child_access_codes/$(child.accessCode);
+      let friend = /databases/$(database)/documents/child_friend_codes/$(child.friendCode);
+      return request.auth.token.firebase.sign_in_provider == 'password'
+        && childId.matches('[A-Za-z0-9]{20}')
+        && child.parentId == parentId && child.role == 'child'
+        && child.name is string && child.name.size() > 0
+        && child.avatar is string
+        && child.linkedAuthUid == null && child.linkedDevice == false
+        && child.createdAt == request.time
+        && child.accessCode.matches('[A-HJ-NP-Z2-9]{6}')
+        && child.friendCode.matches('[A-Z]{3}-[0-9]{4}')
+        && !exists(access) && !exists(friend)
+        && getAfter(access).data.parentId == parentId
+        && getAfter(access).data.childId == childId
+        && getAfter(friend).data.parentId == parentId
+        && getAfter(friend).data.childId == childId;
+    }
+
     match /parents/{parentId} {
       allow read, write: if isParent(parentId);
 
       match /children/{childId} {
         allow read: if isParent(parentId) || isLinkedChild(parentId, childId);
-        allow create: if isParent(parentId);
+        allow create: if isParent(parentId)
+          && newChildIndexes(parentId, childId, request.resource.data);
 
         allow update: if (
           isParent(parentId) || isLinkedChild(parentId, childId)
         ) && (childLinkageUnchanged() || childLinkageResetOnly());
 
         allow delete: if isParent(parentId);
+
+        // Only the callable can charge or inspect attempts across device changes.
+        match /friend_request_limits/{counterId} {
+          allow read, write: if false;
+        }
 
         // Family messages belong only to the linked child and their parent.
         // Never mix these with child-to-child friendship conversations.
@@ -444,49 +471,45 @@ service cloud.firestore {
       }
     }
 
+    function matchesAccessCode(child, code, record) {
+      return child.parentId == record.parentId
+        && child.accessCode == code && child.name == record.childName
+        && child.avatar == record.avatar && child.friendCode == record.friendCode;
+    }
+
+    function validAccessIndex(code, record) {
+      let path = childDoc(record.parentId, record.childId);
+      // Retain existing access-code provisioning for matching legacy profiles.
+      // An update in the same batch cannot manufacture a match.
+      return matchesAccessCode(getAfter(path).data, code, record)
+        && (exists(path)
+          ? matchesAccessCode(get(path).data, code, record)
+          : record.createdAt == request.time);
+    }
+
     match /child_access_codes/{code} {
-      allow get: if false;
-      allow list: if false;
-      allow create: if signedIn()
-        && request.auth.uid == request.resource.data.parentId
+      allow get, list, update, delete: if false;
+      allow create: if isParent(request.resource.data.parentId)
         && request.resource.data.keys().hasOnly([
-          'parentId',
-          'childId',
-          'childName',
-          'avatar',
-          'friendCode',
-          'createdAt'
+          'parentId', 'childId', 'childName', 'avatar', 'friendCode', 'createdAt'
         ])
         && request.resource.data.createdAt is timestamp
-        && exists(childDoc(
-          request.resource.data.parentId,
-          request.resource.data.childId
-        ))
-        && get(childDoc(
-          request.resource.data.parentId,
-          request.resource.data.childId
-        )).data.parentId == request.resource.data.parentId
-        && get(childDoc(
-          request.resource.data.parentId,
-          request.resource.data.childId
-        )).data.accessCode == code
-        && get(childDoc(
-          request.resource.data.parentId,
-          request.resource.data.childId
-        )).data.name == request.resource.data.childName
-        && get(childDoc(
-          request.resource.data.parentId,
-          request.resource.data.childId
-        )).data.avatar == request.resource.data.avatar
-        && get(childDoc(
-          request.resource.data.parentId,
-          request.resource.data.childId
-        )).data.friendCode == request.resource.data.friendCode;
-      allow update, delete: if false;
+        && request.resource.data.childId.matches('[A-Za-z0-9_-]{1,128}')
+        && validAccessIndex(code, request.resource.data);
     }
 
     match /child_friend_codes/{code} {
-      allow read, write: if signedIn();
+      allow get, list, update, delete: if false;
+      allow create: if isParent(request.resource.data.parentId)
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.resource.data.keys().hasOnly([
+          'parentId', 'childId', 'friendCode', 'createdAt'
+        ])
+        && request.resource.data.childId.matches('[A-Za-z0-9]{20}')
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.friendCode == code
+        && !exists(childDoc(request.auth.uid, request.resource.data.childId))
+        && getAfter(childDoc(request.auth.uid, request.resource.data.childId)).data.friendCode == code;
     }
 
     match /friend_requests/{requestId} {

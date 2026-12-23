@@ -28,6 +28,18 @@ child_access_codes/{code}
 child_friend_codes/{code}
 ```
 
+### Batch 2A development checkpoint (not deployed)
+
+The current parent email/password flow creates the new child and both unique indexes in a single batch. Rules verify parent UID and provider, a fresh unlinked profile with an auto-ID, matching codes and identities, and server timestamps. Neither index allows client reads, replacement or deletion. A denied collision rolls back all three writes. Flutter makes at most three attempts with new code pairs and one child ID. The parent account and subsequent Quiet Hours setup remain separate steps.
+
+New friend indexes contain only `parentId`, `childId`, `friendCode` and `createdAt`. The introduction callable checks the target profile against the exact index and ignores legacy index names. It checks the sender's current anonymous link before charging and again before creating the request. Existing valid recipients can be off-device. New requests omit both reusable code fields. Approval handles absent fields as empty strings in the established friendship shape and can still process older pending requests. Existing documents are untouched.
+
+### Attempt retention
+
+Only the server can read or write `parents/{parentId}/children/{childId}/friend_request_limits/current`. This path follows the child across device changes. The single document stores at most 30 server timestamps in milliseconds in `attempts` and a Firestore timestamp in `expiresAt`. It contains no codes, destinations, outcomes or message content. A separate transaction checks both rolling limits and charges each valid-format submission admitted to discovery from a verified child before target resolution. Unsuccessful lookups, self-requests, duplicates and blocked introductions still count. A refusal by either limit makes no write, so repeated refusals leave the original cooldown and `expiresAt` unchanged. Malformed input and unauthorised sessions cannot consume someone else's allowance.
+
+The latest 30 timestamps suffice for both rolling limits. At 10 prior attempts in 15 minutes or 30 in 24 hours the server refuses discovery. Entries exactly at or beyond a window boundary no longer count. The next admitted attempt drops entries aged at least 24 hours and sets expiry to 24 hours after that attempt. **Expiry does not delete a document.** This patch configures no TTL policy or cleanup job. An idle counter can remain indefinitely, even after a parent document is deleted, since Firestore does not cascade deletes. Physical removal needs separately authorised cleanup or a TTL policy on the counter collection group. TTL deletion would be asynchronous. No read or write relies on prompt deletion.
+
 ## Conversations
 
 Known global structure:

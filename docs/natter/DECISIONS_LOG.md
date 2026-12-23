@@ -2,6 +2,14 @@
 
 This is a curated decision record, not a transcript.
 
+## 23 December 2026 — Friend discovery, Batch 2A development integration
+
+The founder approved implementation against `02b7a02`. Keep the familiar three letters and four digits, generate new codes independently of names, and honour valid older codes. Only sending a request can return a new friend's name. Distinct siblings and temporarily unlinked recipients remain eligible. Preserve pending direction, receiving-parent approval and existing decisions. Give the same feedback for a blocked introduction and an unavailable code. Leave existing participant access under Batch 1 intact.
+
+Apply provisional rolling limits of 10 submissions per 15 minutes and 30 per 24 hours to each requesting child across devices. See FIRESTORE_DATA_MODEL.md for counting, expiry and retention. Founder approves integrating the revised candidate after 423/423 Codex tests and independent patch review. Limiter refusals do not extend the cooldown. No historical migration or release approval.
+
+---
+
 ## 22 December 2026 — Request privacy, development candidate
 
 **Decision:** Founder approves the reviewed Batch 1 development integration. Current linked sending/receiving children can read only requests in which they participate; receiving parents have pending approval visibility for their own existing child. No additional sending-parent visibility; mutations stay in the existing authorised callable workflow. Preserve the current approval model and child/parent privacy promise. This does not settle future relationship lifecycle or multi-family consent policy.

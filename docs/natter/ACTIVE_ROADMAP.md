@@ -8,7 +8,8 @@ This is a prioritisation document, not a release commitment.
 
 - Audit V1 complete (source-only, private report); preserve historic accepted backend foundation of 247 distinct tests.
 - Batch 1 — request privacy: founder-approved development integration, Codex 185/185 scoped automated checks and independent patch review. No backend deployment; isolated device acceptance and wider regression pending.
-- Next: Batch 2A — friend discovery/provisioning authority, minimal disclosed identity and query/callable compatibility. Then review friendship/relationship record permissions, parent-safe moments and profile field ownership in separate reversible increments. Resolve legacy data and retention before any migration.
+- Batch 2A — friend discovery/provisioning: development integration approved after revised candidate's 423/423 scoped automated tests in Codex and independent patch review. Counter deletion, coordinated client/backend release, device acceptance and wider regression remain pending; no release authorised.
+- Next: Batch 2B — relationship record and moment permissions, parent-safe insight and child participant authority. Map actual queries and writes, preserve canonical conversation and accepted friendship/Journey flows, and propose separate reversible increments. Batch 2C — child profile field ownership. Resolve legacy data and retention before any migration.
 - Batch 3 — authoritative safeguarding, friendship lifecycle, revocation/recovery, Home, operational and release verification. Test isolation must be established per suite before running; no live testing or deployment without separate founder approval. Fictional accounts only; external pilot and launch remain separate gates.
 
 ## Launch-focused delivery — 17 December 2026
