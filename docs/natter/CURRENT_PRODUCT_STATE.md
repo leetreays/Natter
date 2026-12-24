@@ -6,6 +6,8 @@ This document describes the latest known state from the ChatGPT Natter project. 
 
 ## December 2026 release checkpoints
 
+- 24 December — Batch 2B.2a founder-approved development integration after 517/517 scoped Codex tests and independent patch review. Not deployed. The existing Approve and Block buttons use mutually exclusive parent decisions. Conflicting relationship data prevents creation and stays untouched. Established friendship blocking, history and derived outcomes are unchanged.
+
 - 24 December — Batch 2B.1 founder-approved development integration after 483/483 scoped Codex tests and independent patch review. Parent relationship views use content-free callable responses and registry wording. Child history uses canonical membership checks. No change to live release status or derived-outcome calculations.
 
 - 23 December — Batch 2A founder-approved development integration after Codex 423/423 scoped automated tests and independent revised-patch review. New introductions use private code resolution, per-child limits and atomic provisioning. Existing approvals and valid codes remain supported. No deployment, migration or live verification; isolated device acceptance and wider regression pending.

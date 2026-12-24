@@ -36,7 +36,7 @@ fi
 # aliases, runtime config, credentials, dotenv files or inherited CLI login.
 cd "$scratch"
 mkdir functions
-cp "$root"/functions/{index,friend-discovery,relationship-access,projection,avatar-projection}.js functions/
+cp "$root"/functions/{index,friend-discovery,friend-decisions,relationship-access,projection,avatar-projection}.js functions/
 cp "$root/functions/package.json" functions/
 cp "$root/firestore.rules" .
 ln -s "$root/functions/node_modules" functions/node_modules

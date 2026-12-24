@@ -12193,6 +12193,14 @@ class ParentGuidanceGrowthScreen extends StatelessWidget {
   }
 }
 
+String friendRequestDecisionError(Object error, {required bool approving}) {
+  if (error is FirebaseFunctionsException && error.code == 'failed-precondition') {
+    if (error.details == 'closed') return 'This request is no longer pending.';
+    if (approving) return 'This request can’t be approved. You can still block it.';
+  }
+  return 'Couldn’t confirm your decision. Check the request and try again.';
+}
+
 class ParentChildDetailScreen extends StatelessWidget {
   final ParentChildProfile child;
 
@@ -13791,6 +13799,24 @@ class ParentChildDetailScreen extends StatelessWidget {
       );
     }
 
+    Future<void> decide(String requestId, {required bool approve}) async {
+      if (FirebaseAuth.instance.currentUser?.uid != parentUid) return;
+      try {
+        if (approve) {
+          await state.approveFriendRequestViaFunction(requestId: requestId);
+        } else {
+          await state.blockFriendRequestViaFunction(requestId: requestId);
+        }
+      } catch (error) {
+        if (!context.mounted || FirebaseAuth.instance.currentUser?.uid != parentUid) {
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(friendRequestDecisionError(error, approving: approve))),
+        );
+      }
+    }
+
     return NatterScreenScaffold(
       worldStage: NatterWorldStage.parentMorning,
       onBack: () {
@@ -13949,13 +13975,7 @@ class ParentChildDetailScreen extends StatelessWidget {
                               const SizedBox(width: 8),
 
                               TextButton(
-                                onPressed: () async {
-                                  await AppStateScope.of(
-                                    context,
-                                  ).approveFriendRequestViaFunction(
-                                    requestId: request.id,
-                                  );
-                                },
+                                onPressed: () => decide(request.id, approve: true),
                                 child: const Text(
                                   'Approve',
                                   style: TextStyle(
@@ -13966,13 +13986,7 @@ class ParentChildDetailScreen extends StatelessWidget {
                               ),
 
                               TextButton(
-                                onPressed: () async {
-                                  await AppStateScope.of(
-                                    context,
-                                  ).blockFriendRequestViaFunction(
-                                    requestId: request.id,
-                                  );
-                                },
+                                onPressed: () => decide(request.id, approve: false),
                                 child: Text(
                                   'Block',
                                   style: TextStyle(

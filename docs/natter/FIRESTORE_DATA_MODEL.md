@@ -70,6 +70,14 @@ Historical defaults were approximately 20:00–07:00.
 
 ## Friendship data
 
+### Batch 2B.2a — accepted development checkpoint (24 December 2026; not deployed)
+
+Both callables transact on `friend_requests/{requestId}`. A password-authenticated receiving parent must match the request and its existing child profile before seeing decision status. A pending request with an existing response is closed to further decisions. Block closes only the introduction. It requires no sender profile or relationship writes.
+
+Approval verifies distinct children and their current parent mappings. The document ID joins sorted child IDs with an underscore. Any participant arrays must agree in requester then recipient order. Older requests may omit arrays and codes. Both names come from current child profiles. New friendship code slots remain empty. Neither child needs an active device.
+
+Both path orders are checked for existing roots, both child references, friendship moments and conversation messages, meaningful moments, typing, read state and avatar views. The reverse request path and exact participant pairs on legacy roots are also checked. Each query retrieves at most one document ID. Any conflict prevents approval. The transaction creates both roots, both references and one child-only Seedling moment together with the request decision. No existing relationship data is rewritten.
+
 ### Batch 2B.1 — accepted development checkpoint (24 December 2026; not deployed)
 
 The active conversation and both matching child references establish membership. The friendship mirror must agree with the positional child and parent IDs. A linked anonymous participant may query that relationship's friendship_moments and get individual meaningful_moments under its conversation. Direct friendship reads and arbitrary descendants are closed. Transitional client writes cover the existing health mirror, the caller's own block mirror and creation of recognised moment shapes. Existing conversation calculations and acknowledgement behaviour remain provisional. These checks do not prove an event happened.

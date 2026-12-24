@@ -2,6 +2,10 @@
 
 This is a curated decision record, not a transcript.
 
+## 24 December 2026 — Batch 2B.2a approval and relationship identity, development integration
+
+The founder authorised implementation against `0a2e3d1` for independent review. The first valid committed parent decision wins. Establish the receiving parent and child before revealing status. Approval requires a consistent pair, current profile names and empty relationship paths. Preserve conflicts without automatic repair. The receiving parent can still decline an ineligible introduction. Keep same-family introductions, off-device recipients and the existing approval experience. This decision covers pending requests only. The founder accepts the exact reviewed implementation for development integration. Codex reported 517/517 scoped tests; independent review checked the patch and source/syntax, not a fresh test run. No deployment or migration authorised. Next is separately approved Batch 2B.2b.
+
 ## 24 December 2026 — Batch 2B.1 relationship privacy, development integration
 
 Both participating parents may see content-free insight for their own selected child after approval. Pending approvals stay with the receiving parent. Parent screens refresh on entry, return, resume and successful approval. A valid temporary block preserves history and Quiet Freeze. Missing or inconsistent membership makes access unavailable. The UI offers retry after a failed read. Existing relationship signals remain provisional pending separately approved work. The founder approves the reviewed candidate for development integration only. Codex reported 483/483 scoped automated tests; independent review verified the exact patch and syntax, not a fresh test run. No release or migration authorised; next is read-only Batch 2B.2 assessment.
