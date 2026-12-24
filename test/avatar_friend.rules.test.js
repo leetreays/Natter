@@ -4,6 +4,10 @@ import {after, before, beforeEach, test} from 'node:test';
 import {assertFails, assertSucceeds, initializeTestEnvironment} from '@firebase/rules-unit-testing';
 import {collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc} from 'firebase/firestore';
 
+import {isolatedFirestore} from './isolated-firestore.js';
+
+const projectId = 'demo-natter-avatar-rules';
+const emulator = isolatedFirestore(projectId);
 let env;
 const cid = 'child-a_child-b';
 const conversation = 'conversations/' + cid;
@@ -19,8 +23,8 @@ const admin = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore())
 
 before(async () => {
   env = await initializeTestEnvironment({
-    projectId: 'natter-avatar-rules-test',
-    firestore: {rules: readFileSync('firestore.rules', 'utf8')},
+    projectId,
+    firestore: {...emulator, rules: readFileSync('firestore.rules', 'utf8')},
   });
 });
 after(async () => { if (env) await env.cleanup(); });

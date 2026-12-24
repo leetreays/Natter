@@ -58,3 +58,6 @@ run_suite() (
 
 run_suite demo-natter-rules test/firestore.rules.test.js
 run_suite demo-natter-family-messages functions/test/family-messages.rules.test.js
+run_suite demo-natter-avatar-rules test/avatar_friend.rules.test.js
+run_suite demo-natter-journey functions/test/journey-send-route.rules.test.js
+run_suite demo-natter-relationship test/relationship.rules.test.js

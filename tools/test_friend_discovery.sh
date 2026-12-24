@@ -36,7 +36,7 @@ fi
 # aliases, runtime config, credentials, dotenv files or inherited CLI login.
 cd "$scratch"
 mkdir functions
-cp "$root"/functions/{index,friend-discovery,projection,avatar-projection}.js functions/
+cp "$root"/functions/{index,friend-discovery,relationship-access,projection,avatar-projection}.js functions/
 cp "$root/functions/package.json" functions/
 cp "$root/firestore.rules" .
 ln -s "$root/functions/node_modules" functions/node_modules
@@ -81,7 +81,8 @@ ss -Hltn | awk '{print $4; if ($4 !~ /^127[.]0[.]0[.]1:/) exit 1}'
 cd "$TEST_ROOT"
 node test/discovery-emulators.js
 if [[ "$TEST_MODE" == run ]]; then
-  node --test --test-concurrency=1 test/approve-friend-request.callable.test.js test/create-friend-request.callable.test.js
+  node --test --test-concurrency=1 test/approve-friend-request.callable.test.js test/create-friend-request.callable.test.js \
+    test/relationship-access.callable.test.js test/avatar_friend.callable.test.js
 fi
 VERIFY
 "$root/node_modules/.bin/firebase" emulators:exec --project "$GCLOUD_PROJECT" \

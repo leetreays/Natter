@@ -439,3 +439,7 @@ exports.blockFriendRequest = onCall(async (request) => {
 
   return {ok: true};
 });
+
+const {getParentFriendships, getParentFriendshipJourney} = require('./relationship-access');
+exports.getParentFriendships = onCall((request) => getParentFriendships(db, request));
+exports.getParentFriendshipJourney = onCall((request) => getParentFriendshipJourney(db, request));

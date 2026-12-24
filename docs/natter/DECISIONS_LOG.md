@@ -2,6 +2,10 @@
 
 This is a curated decision record, not a transcript.
 
+## 24 December 2026 — Batch 2B.1 relationship privacy, development integration
+
+Both participating parents may see content-free insight for their own selected child after approval. Pending approvals stay with the receiving parent. Parent screens refresh on entry, return, resume and successful approval. A valid temporary block preserves history and Quiet Freeze. Missing or inconsistent membership makes access unavailable. The UI offers retry after a failed read. Existing relationship signals remain provisional pending separately approved work. The founder approves the reviewed candidate for development integration only. Codex reported 483/483 scoped automated tests; independent review verified the exact patch and syntax, not a fresh test run. No release or migration authorised; next is read-only Batch 2B.2 assessment.
+
 ## 23 December 2026 — Friend discovery, Batch 2A development integration
 
 The founder approved implementation against `02b7a02`. Keep the familiar three letters and four digits, generate new codes independently of names, and honour valid older codes. Only sending a request can return a new friend's name. Distinct siblings and temporarily unlinked recipients remain eligible. Preserve pending direction, receiving-parent approval and existing decisions. Give the same feedback for a blocked introduction and an unavailable code. Leave existing participant access under Batch 1 intact.

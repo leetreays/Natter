@@ -531,11 +531,127 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    match /friendships/{friendshipId} {
-      allow read, write: if signedIn();
+    // Relationship-only policy. Keep the existing chat, avatar and request
+    // policies independent. Neither a friendship nor its moments grant access.
+    function currentRelationshipChild(c, i) {
+      let parent = c.participantParentIds[i];
+      let child = c.participantChildIds[i];
+      let profile = get(childDoc(parent, child)).data;
+      return profile.linkedDevice == true && profile.linkedAuthUid == request.auth.uid
+        && request.auth.uid != parent;
+    }
 
-      match /{document=**} {
-        allow read, write: if signedIn();
+    function validRelationshipEndpoint(c, id, i) {
+      let parent = c.participantParentIds[i];
+      let child = c.participantChildIds[i];
+      let ref = get(avatarMembershipRef(c, id, i)).data;
+      return get(childDoc(parent, child)).data.parentId == parent
+        && ref.conversationId == id && ref.friendshipId == id;
+    }
+
+    function relationshipChild(c, id) {
+      return signedIn() && request.auth.token.firebase.sign_in_provider == 'anonymous'
+        && validOneToOneParticipantMapping(c)
+        && c.status == 'active' && c.friendshipId == id
+        && (id == c.participantChildIds[0] + '_' + c.participantChildIds[1]
+          || id == c.participantChildIds[1] + '_' + c.participantChildIds[0])
+        && (!('blockedByChildIds' in c) || validBlockedByChildIdsList(c, c.blockedByChildIds))
+        && validRelationshipEndpoint(c, id, 0) && validRelationshipEndpoint(c, id, 1)
+        && (currentRelationshipChild(c, 0) || currentRelationshipChild(c, 1));
+    }
+
+    function matchingFriendship(c, f) {
+      return f.status == 'active' && f.childIds == c.participantChildIds
+        && f.parentIds == c.participantParentIds;
+    }
+
+    function momentAccess(id) {
+      let c = conversationData(id);
+      return relationshipChild(c, id) && matchingFriendship(c,
+        get(/databases/$(database)/documents/friendships/$(id)).data);
+    }
+
+    function knownStage(stage) {
+      return stage in ['seedling', 'growing', 'strong', 'trusted', 'flourishing'];
+    }
+
+    // Temporary Flutter mirrors only. Values are still provisional until
+    // derived outcomes move to trusted processing in a separate batch.
+    function healthMirror(c, changed) {
+      let f = request.resource.data;
+      return changed.hasOnly(['friendshipHealth', 'friendshipStage', 'lastFriendshipStage',
+          'lastFriendshipHealthReason', 'lastFriendshipHealthAt', 'lastStageChangedAt'])
+        && f.friendshipHealth is int && f.friendshipHealth >= 0 && f.friendshipHealth <= 1000
+        && f.friendshipHealth == c.friendshipHealth
+        && knownStage(f.friendshipStage) && f.friendshipStage == c.friendshipStage
+        && knownStage(f.lastFriendshipStage) && f.lastFriendshipStage == c.lastFriendshipStage
+        && f.lastFriendshipHealthReason == c.lastFriendshipHealthReason
+        && f.lastFriendshipHealthReason in ['calm_message', 'kind_rewrite', 'protected_delivery',
+          'blocked_message', 'conversation_recovered', 'repeated_targeting', 'continued_targeting']
+        && f.lastFriendshipHealthAt == request.time
+        && (!changed.hasAny(['lastStageChangedAt']) || f.lastStageChangedAt == request.time);
+    }
+
+    function selfBlockMirror(c, i, other) {
+      let child = c.participantChildIds[i];
+      let peer = c.participantChildIds[other];
+      let old = resource.data.get('blockedByChildIds', []);
+      let next = request.resource.data.blockedByChildIds;
+      let times = request.resource.data.get('blockedAtByChildId', {});
+      return currentRelationshipChild(c, i)
+        && validBlockedByChildIdsList(c, old) && validBlockedByChildIdsList(c, next)
+        && ((peer in old) == (peer in next))
+        && ((child in next) == (child in c.get('blockedByChildIds', [])))
+        && times.diff(resource.data.get('blockedAtByChildId', {})).affectedKeys().hasOnly([child])
+        && ((child in next) ? times[child] == request.time : !(child in times));
+    }
+
+    function friendshipMirror(id) {
+      let c = conversationData(id);
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.size() > 0 && relationshipChild(c, id) && matchingFriendship(c, resource.data)
+        && ((changed.hasOnly(['blockedByChildIds', 'blockedAtByChildId'])
+            && (selfBlockMirror(c, 0, 1) || selfBlockMirror(c, 1, 0)))
+          || healthMirror(c, changed));
+    }
+
+    function validMoment(id, type) {
+      let c = conversationData(id);
+      let m = request.resource.data;
+      return momentAccess(id)
+        && type in ['friendship_begun', 'friendship_growing', 'reconnected_friendship',
+          'one_month_together', 'first_repair_moment', 'recovering_friendship',
+          'growing_trust', 'consistent_kindness', 'there_when_it_mattered',
+          'trusted_friendship', 'friendship_flourishing']
+        && m.keys().hasOnly(['type', 'title', 'description', 'importance', 'category',
+          'journeyStage', 'celebrate', 'showToParent', 'icon', 'colour', 'conversationId',
+          'friendshipId', 'participantChildIds', 'participantNames', 'createdAt',
+          'fromStage', 'toStage'])
+        && m.type == type && m.friendshipId == id && m.conversationId == id
+        && m.participantChildIds == c.participantChildIds && m.participantNames == c.participantNames
+        && m.title is string && m.title.size() <= 80
+        && m.description is string && m.description.size() <= 256
+        && m.importance is int && m.importance >= 0 && m.importance <= 100
+        && m.category == 'friendship' && m.journeyStage is int
+        && m.journeyStage >= 0 && m.journeyStage <= 5 && m.celebrate == true
+        && m.showToParent == true && m.icon in ['sprout', 'link', 'calendar', 'tree', 'heart', 'shield']
+        && m.colour in ['green', 'blue', 'gold']
+        && (!m.keys().hasAny(['fromStage', 'toStage']) ||
+          (knownStage(m.fromStage) && knownStage(m.toStage)))
+        && (m.createdAt == request.time ||
+          (m.createdAt is timestamp && m.createdAt == c.friendshipMoment.reachedAt
+            && m.toStage == c.friendshipMoment.stage && m.fromStage == c.friendshipMoment.previousStage));
+    }
+
+    match /friendships/{friendshipId} {
+      // Neither screen needs direct access to whole friendship records.
+      allow get, list, create, delete: if false;
+      allow update: if friendshipMirror(friendshipId);
+
+      match /friendship_moments/{momentId} {
+        allow get, list: if momentAccess(friendshipId);
+        allow create: if validMoment(friendshipId, momentId);
+        allow update, delete: if false;
       }
     }
 
@@ -601,10 +717,9 @@ service cloud.firestore {
       }
 
       match /meaningful_moments/{momentId} {
-        allow create: if signedIn();
-        allow read: if signedIn();
-        allow update: if signedIn();
-        allow delete: if false;
+        allow get: if momentAccess(conversationId);
+        allow create: if validMoment(conversationId, momentId);
+        allow list, update, delete: if false;
       }
     }
 

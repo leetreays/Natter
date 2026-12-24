@@ -16,6 +16,7 @@ import 'widgets/natter_code_input.dart';
 import 'journey/journey_guidance_session.dart';
 import 'friendship_moment_notice.dart';
 import 'friendship/friend_discovery.dart';
+import 'friendship/parent_friendship_repository.dart';
 import 'friendship/friendship_stage_icon.dart';
 import 'friendship/friendship_journey_content.dart';
 import 'messaging/pending_message_presentation.dart';
@@ -5124,22 +5125,6 @@ class AppState extends ChangeNotifier {
     return FirebaseFirestore.instance.collection('friendships');
   }
 
-  Stream<List<FriendshipRecord>> friendshipsForChildStream({
-    required String childId,
-  }) async* {
-    yield* friendshipsRef()
-        .where('childIds', arrayContains: childId)
-        .snapshots()
-        .map((snapshot) {
-          final items = snapshot.docs
-              .map((doc) => FriendshipRecord.fromDoc(doc))
-              .where((friendship) => friendship.status == 'active')
-              .toList();
-
-          return items;
-        });
-  }
-
   CollectionReference<Map<String, dynamic>> conversationsRef() {
     return FirebaseFirestore.instance.collection('conversations');
   }
@@ -6352,31 +6337,20 @@ class AppState extends ChangeNotifier {
       'createdAt': FieldValue.serverTimestamp(),
     };
 
-    final batch = FirebaseFirestore.instance.batch();
-
-    final conversationMomentRef = conversationRef
-        .collection('meaningful_moments')
-        .doc(type);
-
-    final existingMoment = await conversationMomentRef.get();
-
-    if (existingMoment.exists) {
-      return;
-    }
-
-    batch.set(conversationMomentRef, momentData, SetOptions(merge: true));
-
-    if (friendshipId.isNotEmpty) {
-      final friendshipMomentRef = FirebaseFirestore.instance
-          .collection('friendships')
-          .doc(friendshipId)
-          .collection('friendship_moments')
-          .doc(type);
-
-      batch.set(friendshipMomentRef, momentData, SetOptions(merge: true));
-    }
-
-    await batch.commit();
+    // Create-only rules require checking both deterministic documents at
+    // commit time. Concurrent callers and an existing mirror cannot overwrite
+    // history or turn an already delivered message into a failed follow-up.
+    final conversationMoment = conversationRef.collection('meaningful_moments').doc(type);
+    final friendshipMoment = friendshipsRef().doc(conversationId)
+        .collection('friendship_moments').doc(type);
+    final created = await FirebaseFirestore.instance.runTransaction<bool>((tx) async {
+      if ((await tx.get(conversationMoment)).exists) return false;
+      final existing = await tx.get(friendshipMoment);
+      tx.set(conversationMoment, momentData);
+      if (!existing.exists) tx.set(friendshipMoment, momentData);
+      return true;
+    });
+    if (!created) return;
 
     if (type == 'friendship_begun') {
       await conversationRef.set({
@@ -6862,14 +6836,19 @@ class AppState extends ChangeNotifier {
     if (!hasActiveChildSession) return;
 
     QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} block requested');
-    await friendshipsRef().doc(friendshipId).set({
-      'blockedByChildIds': FieldValue.arrayUnion([activeChildId]),
-      'blockedAtByChildId.$activeChildId': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-
+    final childId = activeChildId!;
     await conversationsRef().doc(conversationId).set({
-      'blockedByChildIds': FieldValue.arrayUnion([activeChildId]),
+      'blockedByChildIds': FieldValue.arrayUnion([childId]),
     }, SetOptions(merge: true));
+    // A missing legacy mirror must never prevent the canonical safety action.
+    try {
+      await friendshipsRef().doc(friendshipId).update({
+        'blockedByChildIds': FieldValue.arrayUnion([childId]),
+        'blockedAtByChildId.$childId': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException {
+      debugPrint('Friendship block mirror unavailable.');
+    }
     QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} block saved');
   }
 
@@ -6880,14 +6859,19 @@ class AppState extends ChangeNotifier {
     if (!hasActiveChildSession) return;
 
     QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} unblock requested');
-    await friendshipsRef().doc(friendshipId).set({
-      'blockedByChildIds': FieldValue.arrayRemove([activeChildId]),
-      'blockedAtByChildId.$activeChildId': FieldValue.delete(),
-    }, SetOptions(merge: true));
-
+    final childId = activeChildId!;
     await conversationsRef().doc(conversationId).set({
-      'blockedByChildIds': FieldValue.arrayRemove([activeChildId]),
+      'blockedByChildIds': FieldValue.arrayRemove([childId]),
     }, SetOptions(merge: true));
+    // A missing legacy mirror must never prevent the canonical safety action.
+    try {
+      await friendshipsRef().doc(friendshipId).update({
+        'blockedByChildIds': FieldValue.arrayRemove([childId]),
+        'blockedAtByChildId.$childId': FieldValue.delete(),
+      });
+    } on FirebaseException {
+      debugPrint('Friendship block mirror unavailable.');
+    }
     QuietFreezeTrace.add('${QuietFreezeTrace.conversation(conversationId)} unblock saved');
   }
 
@@ -6967,6 +6951,7 @@ class AppState extends ChangeNotifier {
     final callable = functions.httpsCallable('approveFriendRequest');
 
     await callable.call({'requestId': requestId});
+    ParentFriendshipRepository.approvals.value++;
   }
 
   Future<void> blockFriendRequestViaFunction({
@@ -14025,40 +14010,10 @@ class ParentFriendshipsScreen extends StatefulWidget {
 }
 
 class _ParentFriendshipsScreenState extends State<ParentFriendshipsScreen> {
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _friendshipsStream;
+  static const _repository = ParentFriendshipRepository();
 
-  @override
-  void initState() {
-    super.initState();
-
-    _friendshipsStream = FirebaseFirestore.instance
-        .collection('friendships')
-        .where('childIds', arrayContains: widget.childId)
-        .snapshots();
-  }
-
-  String _friendNameFromData(Map<String, dynamic> data) {
-    final children = data['children'];
-
-    if (children is Map) {
-      for (final entry in children.entries) {
-        if (entry.key.toString() == widget.childId) continue;
-
-        final childData = entry.value;
-        if (childData is Map && childData['name'] != null) {
-          return childData['name'].toString();
-        }
-      }
-    }
-
-    return 'Friend';
-  }
-
-  String _relationshipSubtitle(Map<String, dynamic> data) {
-    final stage = FriendshipStageRegistry.fromKey(
-      (data['friendshipStage'] ?? 'growing').toString(),
-    );
-
+  String _relationshipSubtitle(String key) {
+    final stage = FriendshipStageRegistry.fromKey(key);
     return '${stage.emoji} ${stage.shortLabel}';
   }
 
@@ -14079,32 +14034,23 @@ class _ParentFriendshipsScreenState extends State<ParentFriendshipsScreen> {
       },
       showLogo: true,
       logoSize: 42,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 8),
-
-          NatterScreenHeader(
-            title: 'Friendships',
-            subtitle:
-                'A calm view of ${widget.child.name}’s friendships and how each relationship is growing.',
-            compact: true,
-          ),
-
-          const SizedBox(height: 24),
-
-          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: _friendshipsStream,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator());
-              }
-
-              final docs = snapshot.data?.docs ?? [];
-
+      child: ParentRelationshipLoader<ParentFriendPage>(
+        childId: widget.childId,
+        load: (previous) => _repository.list(widget.childId, previous),
+        hasMore: (page) => page.next != null,
+        builder: (context, page) {
+              final docs = page.items;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const SizedBox(height: 8),
+                  NatterScreenHeader(
+                    title: 'Friendships',
+                    subtitle:
+                        'A calm view of ${widget.child.name}’s friendships and how each relationship is growing.',
+                    compact: true,
+                  ),
+                  const SizedBox(height: 24),
                   NatterSurface(
                     style: NatterSurfaceStyle.quiet,
                     padding: const EdgeInsets.all(18),
@@ -14172,14 +14118,11 @@ class _ParentFriendshipsScreenState extends State<ParentFriendshipsScreen> {
                           )
                         else
                           ...docs.map((doc) {
-                            final data = doc.data();
-                            final friendName = _friendNameFromData(data);
-
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 12),
                               child: NatterJourneyLinkCard(
-                                title: friendName,
-                                subtitle: _relationshipSubtitle(data),
+                                title: doc.friendName,
+                                subtitle: _relationshipSubtitle(doc.stage),
                                 icon: Icons.people_alt_rounded,
                                 accent: Colors.white,
                                 surfaceGlow: NatterGlowTone.connect,
@@ -14202,9 +14145,7 @@ class _ParentFriendshipsScreenState extends State<ParentFriendshipsScreen> {
                   ),
                 ],
               );
-            },
-          ),
-        ],
+        },
       ),
     );
   }
@@ -14227,8 +14168,7 @@ class ParentFriendshipJourneyScreen extends StatefulWidget {
 
 class _ParentFriendshipJourneyScreenState
     extends State<ParentFriendshipJourneyScreen> {
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _momentsStream;
-  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _friendshipStream;
+  static const _repository = ParentFriendshipRepository();
 
   IconData _journeyMomentIcon({
     required String type,
@@ -14344,10 +14284,7 @@ class _ParentFriendshipJourneyScreenState
     }
   }
 
-  String _formatMomentDate(dynamic value) {
-    if (value is! Timestamp) return '';
-
-    final date = value.toDate();
+  String _formatMomentDate(DateTime date) {
     const months = [
       'Jan',
       'Feb',
@@ -14511,23 +14448,6 @@ class _ParentFriendshipJourneyScreenState
   }
 
   @override
-  void initState() {
-    super.initState();
-
-    _friendshipStream = FirebaseFirestore.instance
-        .collection('friendships')
-        .doc(widget.friendshipId)
-        .snapshots();
-
-    _momentsStream = FirebaseFirestore.instance
-        .collection('friendships')
-        .doc(widget.friendshipId)
-        .collection('friendship_moments')
-        .where('showToParent', isEqualTo: true)
-        .snapshots();
-  }
-
-  @override
   Widget build(BuildContext context) {
     return NatterScreenScaffold(
       worldStage: NatterWorldStage.parentMorning,
@@ -14536,53 +14456,17 @@ class _ParentFriendshipJourneyScreenState
       },
       showLogo: true,
       logoSize: 42,
-      child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: _friendshipStream,
-        builder: (context, friendshipSnapshot) {
-          final friendshipData = friendshipSnapshot.data?.data() ?? {};
-          final children = Map<String, dynamic>.from(
-            friendshipData['children'] ?? {},
-          );
-
-          String relationshipTitle = 'Friendship';
-
-          if (children.length >= 2) {
-            final names = children.values
-                .map((c) => (c as Map)['name']?.toString() ?? '')
-                .where((n) => n.isNotEmpty)
-                .toList();
-
-            if (names.length >= 2) {
-              relationshipTitle = '${names[0]} & ${names[1]}';
-            }
-          }
-          final friendshipStage =
-              (friendshipData['friendshipStage'] ?? 'growing').toString();
-
-          final stageDefinition = FriendshipStageRegistry.fromKey(
-            friendshipStage,
-          );
-
-          final headerEmoji = stageDefinition.emoji;
-          final headerTitle = stageDefinition.title;
-          final headerSubtitle = stageDefinition.subtitle;
-
-          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: _momentsStream,
-            builder: (context, snapshot) {
-              final docs = snapshot.data?.docs ?? [];
-
-              docs.sort((a, b) {
-                final aTime = a.data()['createdAt'];
-                final bTime = b.data()['createdAt'];
-
-                if (aTime is Timestamp && bTime is Timestamp) {
-                  return bTime.compareTo(aTime);
-                }
-
-                return 0;
-              });
-
+      child: ParentRelationshipLoader<ParentJourney>(
+        childId: widget.childId,
+        friendshipId: widget.friendshipId,
+        load: (_) => _repository.journey(widget.childId, widget.friendshipId),
+        builder: (context, journey) {
+              final relationshipTitle = journey.title;
+              final stageDefinition = FriendshipStageRegistry.fromKey(journey.stage);
+              final headerTitle = stageDefinition.title;
+              final headerSubtitle = stageDefinition.subtitle;
+              final docs = journey.moments.where((moment) =>
+                  meaningfulMomentRegistry[moment.type]?.showToParent == true).toList();
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -14702,35 +14586,23 @@ class _ParentFriendshipJourneyScreenState
                             compact: true,
                           )
                         else
-                          ...docs.map((doc) {
-                            final data = doc.data();
-
-                            final type = (data['type'] ?? '').toString();
-
-                            final storedIcon = (data['icon'] ?? '').toString();
-
-                            final storedColour = (data['colour'] ?? '')
-                                .toString();
-
+                          ...docs.asMap().entries.map((entry) {
+                            final doc = entry.value;
+                            final type = doc.type;
+                            final definition = meaningfulMomentRegistry[type]!;
                             final icon = _journeyMomentIcon(
                               type: type,
-                              storedIcon: storedIcon,
+                              storedIcon: definition.icon,
                             );
-
                             final accent = _journeyMomentAccent(
                               type: type,
-                              storedColour: storedColour,
+                              storedColour: definition.colour,
                             );
+                            final title = definition.title;
+                            final description = definition.description;
+                            final date = _formatMomentDate(doc.date);
 
-                            final title = (data['title'] ?? 'Friendship moment')
-                                .toString();
-
-                            final description = (data['description'] ?? '')
-                                .toString();
-
-                            final date = _formatMomentDate(data['createdAt']);
-
-                            final momentIndex = docs.indexOf(doc);
+                            final momentIndex = entry.key;
                             final isFirst = momentIndex == 0;
                             final isLast = momentIndex == docs.length - 1;
 
@@ -14943,8 +14815,6 @@ class _ParentFriendshipJourneyScreenState
                   ),
                 ],
               );
-            },
-          );
         },
       ),
     );
@@ -22417,10 +22287,15 @@ class _FriendshipJourneyScreenState extends State<FriendshipJourneyScreen> {
               for (final doc in result.docs) {
                 final item = doc.data();
                 final date = item['createdAt'];
+                final type = (item['type'] ?? doc.id).toString();
+                final definition = meaningfulMomentRegistry[type];
+                final seed = type == 'friendship_started';
                 moments.add(FriendshipJourneyMoment(
-                  type: (item['type'] ?? doc.id).toString(),
-                  title: (item['title'] ?? 'Friendship moment').toString(),
-                  description: (item['description'] ?? '').toString(),
+                  type: type,
+                  title: definition?.title ??
+                      (seed ? 'Seedling Friendship' : 'Friendship moment'),
+                  description: definition?.description ??
+                      (seed ? 'This friendship has begun.' : ''),
                   date: date is Timestamp ? date.toDate() : null,
                 ));
               }

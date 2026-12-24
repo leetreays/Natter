@@ -6,6 +6,8 @@ This document describes the latest known state from the ChatGPT Natter project. 
 
 ## December 2026 release checkpoints
 
+- 24 December — Batch 2B.1 founder-approved development integration after 483/483 scoped Codex tests and independent patch review. Parent relationship views use content-free callable responses and registry wording. Child history uses canonical membership checks. No change to live release status or derived-outcome calculations.
+
 - 23 December — Batch 2A founder-approved development integration after Codex 423/423 scoped automated tests and independent revised-patch review. New introductions use private code resolution, per-child limits and atomic provisioning. Existing approvals and valid codes remain supported. No deployment, migration or live verification; isolated device acceptance and wider regression pending.
 
 - Security continuation (22 December; development branch only, not deployed): Batch 1 request-read authorisation and scoped isolated rules testing integrated after founder approval, Codex 185/185 focused tests (161 existing core, 15 new, 9 Home) and independent patch/source review. No Flutter or Functions changes. Related child participants retain scoped request access; receiving parent sees pending approvals; request mutations remain callable-only. Broader security, isolated device acceptance and full regression remain pending. Live baseline unchanged.

@@ -70,6 +70,12 @@ Historical defaults were approximately 20:00–07:00.
 
 ## Friendship data
 
+### Batch 2B.1 — accepted development checkpoint (24 December 2026; not deployed)
+
+The active conversation and both matching child references establish membership. The friendship mirror must agree with the positional child and parent IDs. A linked anonymous participant may query that relationship's friendship_moments and get individual meaningful_moments under its conversation. Direct friendship reads and arbitrary descendants are closed. Transitional client writes cover the existing health mirror, the caller's own block mirror and creation of recognised moment shapes. Existing conversation calculations and acknowledgement behaviour remain provisional. These checks do not prove an event happened.
+
+The two parent callables check the password-authenticated UID and exact child separately on each call. The list compares a page of reference IDs with canonical conversation IDs, verifies both endpoints and returns up to 12 items with a continuation. A missing or inconsistent membership fails the page. Journey returns canonical display names, a stage key and only approved event types and dates. Historical events require parent visibility, a registered type, a timestamp and no conflicting identity. More than 100 visible records produces an explicit error. The approval seed remains child-only. No parent projection is persisted. Existing stage calculations, message previews, Home and avatar projections remain separate.
+
 Development checkpoint (22 December 2026): `friend_requests/{requestId}` has a scoped read policy in the reviewed Batch 1 rules candidate: linked sending/receiving children, plus the receiving parent for pending approvals for their existing child. Client mutations remain denied; established callable workflow remains authoritative. Existing queries use both parent and child identifiers and the parent inbox additionally uses pending status. This is repository state, not evidence of live deployment.
 
 A deliberate architectural direction was to make the friendship document the relationship-level source of truth.

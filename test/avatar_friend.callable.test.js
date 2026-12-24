@@ -9,7 +9,7 @@ import {doc, setDoc, updateDoc, getDocFromServer, deleteDoc,
   getFirestore, connectFirestoreEmulator, onSnapshot, collection,
   serverTimestamp, Timestamp, runTransaction} from 'firebase/firestore';
 
-const projectId = 'demo-natter-avatar';
+import {projectId, firestore} from './discovery-emulators.js';
 const host = process.env.FIRESTORE_EMULATOR_HOST || '';
 if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host)) {
   throw new Error('Local Firestore emulator required');
@@ -17,7 +17,7 @@ if (!/^(127\.0\.0\.1|localhost):\d+$/.test(host)) {
 
 test('Avatar callable HTTP transport, authorisation and automatic freeze/resume triggers',
   {timeout: 120000}, async (t) => {
-    const env = await initializeTestEnvironment({projectId});
+    const env = await initializeTestEnvironment({projectId, firestore});
     const apps = [];
     const subscriptions = [];
     const listenerErrors = [];
